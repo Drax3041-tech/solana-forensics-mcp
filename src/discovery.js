@@ -363,6 +363,11 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
       <a class="btn" href="${origin}/openapi.json">OpenAPI 3.1</a>
       <a class="btn" href="${origin}/.well-known/mcp/server-card.json">MCP Server Card</a>
       <a class="btn" href="${origin}/health">Live Health</a>
+      <a class="btn" href="https://github.com/Drax3041-tech/solana-forensics-mcp">GitHub</a>
+      <a class="btn" href="https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp">Glama MCP Connector</a>
+      <div style="margin-top:12px">
+        <a href="https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp"><img src="https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp/badges/score.svg" alt="Solana Forensics MCP connector" height="24" /></a>
+      </div>
     </div>
 
     <h2>Endpoints &amp; Pricing</h2>

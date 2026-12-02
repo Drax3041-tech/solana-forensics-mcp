@@ -1,11 +1,14 @@
 # Solana Forensics MCP
 
+[![Solana Forensics MCP connector](https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp)
+
 Real-time **Solana SPL & Token-2022 security forensics API + Remote Streamable HTTP MCP Server** running on Cloudflare Workers.
 
 Inspect any Solana Mainnet-Beta mint or wallet for rug-pull mechanics and hidden Token-2022 capabilities in a single deterministic call — no signup required to start.
 
 - **Live Base URL:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev`
 - **Remote MCP Endpoint (Streamable HTTP):** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/mcp`
+- **Glama MCP Connector:** [io.github.Drax3041-tech/solana-forensics-mcp](https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp) ([Glama Server Listing](https://glama.ai/mcp/servers/@Drax3041-tech/solana-forensics-mcp)) — browse tools, check the connector score, or test online with [MCP Inspector](https://glama.ai/mcp/inspector)
 - **OpenAPI 3.1 Spec:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/openapi.json`
 - **MCP Server Card:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/mcp/server-card.json`
 - **x402 Discovery:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/x402.json`
