@@ -1,3 +1,4 @@
+import { conversionPanel } from "./conversion.js";
 import { CREDIT_PACKS, PRICING } from "./config.js";
 import { MCP_TOOLS } from "./mcp.js";
 
@@ -298,7 +299,7 @@ export function buildX402Discovery(origin, { config, facilitatorInfo, usdcAtaIni
   };
 }
 
-export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
+export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInitialized, solPriceUsd }) {
   const wallet = config.settlementWallet;
   const usdtSolanaPay = (amount, label) =>
     `solana:${wallet}?amount=${amount}&spl-token=${config.usdtMint}&label=${encodeURIComponent(`Solana Forensics MCP - ${label}`)}`;
@@ -379,6 +380,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
       </div>
     </div>
 
+  ${conversionPanel({wallet:config.settlementWallet,usdcMint:config.usdcMint,usdtMint:config.usdtMint,mint:true,service:"solana-forensics-mcp",paid:"/v1/audit/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",packs:Object.values(CREDIT_PACKS).map(t=>({id:t.id,name:t.name,usd:t.usd.toFixed(2),calls:t.calls,sol:solPriceUsd>0?(Math.ceil(t.usd / solPriceUsd * 1e9)/1e9).toFixed(9):null}))})}
     <h2>Endpoints &amp; Pricing</h2>
     <table>
       <thead>
@@ -457,7 +459,7 @@ export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitializ
     ? "USDT, USDC"
     : "USDT (USDC auto-enables when canonical ATA initializes)";
   const packLines = Object.values(CREDIT_PACKS).map(
-    (p) => `- ${p.id} ($${p.usd.toFixed(2)} USD): ${p.credits} calls${p.durationDays ? ` / ${p.durationDays}d` : ""} — ${p.label}`
+    (p) => `- ${p.id} ($${p.usd.toFixed(2)} USD): ${p.calls} calls${p.ttlDays ? ` / ${p.ttlDays}d` : ""} — ${p.name}`
   );
 
   return [

@@ -12,6 +12,7 @@ import {
   checkFreePreviewRateLimit,
   checkUsdcAtaInitialized,
   getFacilitatorInfo,
+  getSolPriceUsd,
   redeemApiKeyFromTx,
 } from "./payments.js";
 import {
@@ -78,8 +79,10 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
         getFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
+      const quote = await getSolPriceUsd(env, fetchImpl);
       return htmlResponse(
         renderLandingPage(origin, {
+          solPriceUsd: quote.source === "fallback" ? null : quote.priceUsd,
           config,
           facilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
