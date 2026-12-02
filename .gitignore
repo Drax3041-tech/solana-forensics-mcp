@@ -1,0 +1,7 @@
+.wrangler/
+node_modules/
+.dev.vars
+*.log
+wrangler.toml
+DEPLOY_RECEIPT.json
+DISTRIBUTION_RECEIPT.json

@@ -1,0 +1,417 @@
+import { CREDIT_PACKS, getConfig, PRICING } from "./config.js";
+import {
+  buildMcpServerCard,
+  buildOpenApiSpec,
+  buildX402Discovery,
+  renderLandingPage,
+} from "./discovery.js";
+import { handleMcpRequest } from "./mcp.js";
+import {
+  authorizePaidRequest,
+  checkFreePreviewRateLimit,
+  checkUsdcAtaInitialized,
+  getFacilitatorInfo,
+  redeemApiKeyFromTx,
+} from "./payments.js";
+import {
+  auditMint,
+  auditWallet,
+  batchAuditMints,
+  ForensicsError,
+  isValidSolanaAddress,
+  previewMint,
+} from "./solana.js";
+
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers":
+    "Content-Type, Authorization, X-API-Key, X-Solana-Tx, X-Solana-Tx-Signature, PAYMENT-SIGNATURE, X-PAYMENT, Mcp-Session-Id",
+  "access-control-expose-headers":
+    "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Credits-Remaining, X-Solana-Tx-Verified, X-RateLimit-Limit, X-RateLimit-Remaining",
+};
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      ...CORS_HEADERS,
+      ...extraHeaders,
+    },
+  });
+}
+
+function htmlResponse(html, status = 200) {
+  return new Response(html, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+function paymentFailureResponse(auth) {
+  const headers = {};
+  if (auth.paymentRequiredHeader) {
+    headers["PAYMENT-REQUIRED"] = auth.paymentRequiredHeader;
+  }
+  return jsonResponse(auth.errorBody, auth.status || 402, headers);
+}
+
+export async function handleRequest(request, env = {}, ctx = null, fetchImpl = fetch) {
+  const url = new URL(request.url);
+  const { pathname, origin } = url;
+  const method = request.method.toUpperCase();
+  const config = getConfig(env);
+
+  if (method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  try {
+    // 1. Landing Page
+    if (method === "GET" && (pathname === "/" || pathname === "")) {
+      const [facilitatorInfo, usdcAta] = await Promise.all([
+        getFacilitatorInfo(env, fetchImpl),
+        checkUsdcAtaInitialized(env, fetchImpl),
+      ]);
+      return htmlResponse(
+        renderLandingPage(origin, {
+          config,
+          facilitatorInfo,
+          usdcAtaInitialized: usdcAta.initialized,
+        })
+      );
+    }
+
+    // 2. Health
+    if (method === "GET" && pathname === "/health") {
+      const [facilitatorInfo, usdcAta] = await Promise.all([
+        getFacilitatorInfo(env, fetchImpl),
+        checkUsdcAtaInitialized(env, fetchImpl),
+      ]);
+      const activeX402Assets = usdcAta.initialized
+        ? [
+            { symbol: "USDT", mint: config.usdtMint },
+            { symbol: "USDC", mint: config.usdcMint },
+          ]
+        : [{ symbol: "USDT", mint: config.usdtMint }];
+
+      return jsonResponse({
+        ok: true,
+        service: config.serviceName,
+        version: config.serviceVersion,
+        timestamp: new Date().toISOString(),
+        network: config.solanaNetworkCaip2,
+        settlementWallet: config.settlementWallet,
+        kvBindings: {
+          FORENSICS_PAYMENT_REPLAY_KV: Boolean(env.FORENSICS_PAYMENT_REPLAY_KV),
+          FORENSICS_API_KEYS_KV: Boolean(env.FORENSICS_API_KEYS_KV),
+          FORENSICS_RPC_CACHE_KV: Boolean(env.FORENSICS_RPC_CACHE_KV),
+        },
+        usdc_ata_initialized: usdcAta.initialized,
+        usdcAta: config.usdcAta,
+        usdtAta: config.usdtAta,
+        active_x402_assets: activeX402Assets,
+        facilitator: {
+          name: facilitatorInfo.name,
+          url: facilitatorInfo.url,
+          feePayer: facilitatorInfo.feePayer,
+          cached: facilitatorInfo.cached,
+        },
+      });
+    }
+
+    // 3. Machine Discovery Surfaces
+    if (method === "GET" && pathname === "/openapi.json") {
+      const [facilitatorInfo, usdcAta] = await Promise.all([
+        getFacilitatorInfo(env, fetchImpl),
+        checkUsdcAtaInitialized(env, fetchImpl),
+      ]);
+      return jsonResponse(
+        buildOpenApiSpec(origin, {
+          config,
+          facilitatorInfo,
+          usdcAtaInitialized: usdcAta.initialized,
+        })
+      );
+    }
+
+    if (method === "GET" && pathname === "/.well-known/mcp/server-card.json") {
+      const [facilitatorInfo, usdcAta] = await Promise.all([
+        getFacilitatorInfo(env, fetchImpl),
+        checkUsdcAtaInitialized(env, fetchImpl),
+      ]);
+      return jsonResponse(
+        buildMcpServerCard(origin, {
+          config,
+          facilitatorInfo,
+          usdcAtaInitialized: usdcAta.initialized,
+        })
+      );
+    }
+
+    if (method === "GET" && pathname === "/.well-known/x402.json") {
+      const [facilitatorInfo, usdcAta] = await Promise.all([
+        getFacilitatorInfo(env, fetchImpl),
+        checkUsdcAtaInitialized(env, fetchImpl),
+      ]);
+      return jsonResponse(
+        buildX402Discovery(origin, {
+          config,
+          facilitatorInfo,
+          usdcAtaInitialized: usdcAta.initialized,
+        })
+      );
+    }
+
+    // 4. Free Preview Endpoint: GET /v1/preview or GET /v1/preview/mint/:mint
+    if (method === "GET" && (pathname === "/v1/preview" || pathname.startsWith("/v1/preview/mint/"))) {
+      const mintParam =
+        pathname === "/v1/preview"
+          ? (url.searchParams.get("mint") || config.defaultPreviewMint).trim()
+          : decodeURIComponent(pathname.slice("/v1/preview/mint/".length)).trim();
+
+      if (!isValidSolanaAddress(mintParam)) {
+        return jsonResponse(
+          {
+            ok: false,
+            code: "INVALID_ADDRESS",
+            error: `Invalid Solana base58 mint address: ${mintParam}`,
+          },
+          400
+        );
+      }
+
+      const rl = await checkFreePreviewRateLimit(request, env);
+      const rlHeaders = {
+        "x-ratelimit-limit": String(rl.limit),
+        "x-ratelimit-remaining": String(rl.remaining),
+      };
+
+      if (!rl.allowed) {
+        return jsonResponse(
+          {
+            ok: false,
+            code: "RATE_LIMIT_EXCEEDED",
+            error: `Free preview daily limit (${rl.limit}/day/IP) reached. Upgrade via /v1/audit/mint/${mintParam} ($0.02) or credit packs at /v1/keys/redeem`,
+            limit: rl.limit,
+            resetDateUtc: rl.resetDateUtc,
+          },
+          429,
+          rlHeaders
+        );
+      }
+
+      const result = await previewMint(mintParam, { env, fetchImpl });
+      return jsonResponse(result, 200, rlHeaders);
+    }
+
+    // 5. Paid Deep Mint Audit: GET /v1/audit/mint/:mint
+    if (method === "GET" && pathname.startsWith("/v1/audit/mint/")) {
+      const mint = decodeURIComponent(pathname.slice("/v1/audit/mint/".length)).trim();
+      if (!isValidSolanaAddress(mint)) {
+        return jsonResponse(
+          { ok: false, code: "INVALID_ADDRESS", error: `Invalid Solana base58 mint address: ${mint}` },
+          400
+        );
+      }
+
+      const auth = await authorizePaidRequest({
+        request,
+        pricing: PRICING.auditMint,
+        resourceUrl: `${origin}/v1/audit/mint/${mint}`,
+        method: "GET",
+        inputSchema: { pathParams: { mint } },
+        outputExample: {
+          mode: "deep_audit",
+          mint,
+          program: "spl-token-2022",
+          riskScore: 85,
+          riskLevel: "critical",
+          findings: [],
+        },
+        env,
+        fetchImpl,
+      });
+
+      if (!auth.authorized) {
+        return paymentFailureResponse(auth);
+      }
+
+      const result = await auditMint(mint, { env, fetchImpl });
+      return jsonResponse({ ...result, paymentRail: auth.rail }, 200, auth.responseHeaders || {});
+    }
+
+    // 6. Paid Wallet Audit: GET /v1/audit/wallet/:address
+    if (method === "GET" && pathname.startsWith("/v1/audit/wallet/")) {
+      const address = decodeURIComponent(pathname.slice("/v1/audit/wallet/".length)).trim();
+      if (!isValidSolanaAddress(address)) {
+        return jsonResponse(
+          { ok: false, code: "INVALID_ADDRESS", error: `Invalid Solana base58 wallet address: ${address}` },
+          400
+        );
+      }
+
+      const auth = await authorizePaidRequest({
+        request,
+        pricing: PRICING.auditWallet,
+        resourceUrl: `${origin}/v1/audit/wallet/${address}`,
+        method: "GET",
+        inputSchema: { pathParams: { address } },
+        outputExample: {
+          mode: "wallet_audit",
+          address,
+          solBalance: { lamports: 56025790, sol: 0.05602579 },
+          tokenSummary: {},
+          flags: [],
+        },
+        env,
+        fetchImpl,
+      });
+
+      if (!auth.authorized) {
+        return paymentFailureResponse(auth);
+      }
+
+      const result = await auditWallet(address, { env, fetchImpl });
+      return jsonResponse({ ...result, paymentRail: auth.rail }, 200, auth.responseHeaders || {});
+    }
+
+    // 7. Paid Batch Mint Audit: POST /v1/audit/batch
+    if (method === "POST" && pathname === "/v1/audit/batch") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ ok: false, code: "INVALID_JSON", error: "Expected JSON body { mints: string[] }" }, 400);
+      }
+
+      const mints = body?.mints;
+      if (!Array.isArray(mints) || mints.length === 0 || mints.length > 10) {
+        return jsonResponse(
+          { ok: false, code: "INVALID_BATCH_INPUT", error: "Body must include 'mints' array with 1 to 10 Solana addresses" },
+          400
+        );
+      }
+      for (const m of mints) {
+        if (!isValidSolanaAddress(typeof m === "string" ? m.trim() : "")) {
+          return jsonResponse(
+            { ok: false, code: "INVALID_ADDRESS", error: `Invalid Solana base58 mint address: ${String(m)}` },
+            400
+          );
+        }
+      }
+
+      const auth = await authorizePaidRequest({
+        request,
+        pricing: PRICING.auditBatch,
+        resourceUrl: `${origin}/v1/audit/batch`,
+        method: "POST",
+        inputSchema: { bodyType: "json", bodyFields: { mints: "string[] (1..10)" } },
+        outputExample: { mode: "batch_mint_audit", requestedCount: 2, results: [] },
+        env,
+        fetchImpl,
+      });
+
+      if (!auth.authorized) {
+        return paymentFailureResponse(auth);
+      }
+
+      const result = await batchAuditMints(mints, { env, fetchImpl });
+      return jsonResponse({ ...result, paymentRail: auth.rail }, 200, auth.responseHeaders || {});
+    }
+
+    // 8. Permissionless Solana Tx -> API Key Redemption: POST /v1/keys/redeem
+    if (method === "POST" && pathname === "/v1/keys/redeem") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse(
+          { ok: false, code: "INVALID_JSON", error: "Expected JSON body { txSignature, pack? }" },
+          400
+        );
+      }
+
+      const txSignature = body?.txSignature ?? body?.signature ?? body?.tx;
+      const packId = body?.pack ?? body?.packId ?? null;
+      const result = await redeemApiKeyFromTx({ txSignature, packId, env, fetchImpl });
+      return jsonResponse(result, result.status || (result.ok ? 201 : 400));
+    }
+
+    // 9. Remote MCP Server: POST /mcp
+    if (pathname === "/mcp") {
+      if (method === "GET") {
+        return jsonResponse(
+          {
+            name: "solana-forensics-mcp",
+            transport: "streamable-http",
+            message: "Send JSON-RPC 2.0 POST requests to /mcp (initialize, tools/list, tools/call).",
+            serverCard: `${origin}/.well-known/mcp/server-card.json`,
+          },
+          200
+        );
+      }
+      if (method === "POST") {
+        const mcpRes = await handleMcpRequest(request, env, fetchImpl);
+        if (mcpRes.body === null) {
+          return new Response(null, { status: mcpRes.status, headers: { ...CORS_HEADERS, ...mcpRes.headers } });
+        }
+        return jsonResponse(mcpRes.body, mcpRes.status, mcpRes.headers);
+      }
+      return jsonResponse({ ok: false, error: "Method not allowed on /mcp" }, 405);
+    }
+
+    // 10. Credit Packs Info helper
+    if (method === "GET" && pathname === "/v1/packs") {
+      return jsonResponse({
+        settlementWallet: config.settlementWallet,
+        acceptedAssets: ["SOL", "USDT", "USDC"],
+        usdtMint: config.usdtMint,
+        usdcMint: config.usdcMint,
+        redeemEndpoint: `${origin}/v1/keys/redeem`,
+        packs: Object.values(CREDIT_PACKS),
+      });
+    }
+
+    return jsonResponse(
+      {
+        ok: false,
+        code: "NOT_FOUND",
+        error: `Route not found: ${method} ${pathname}`,
+        docs: `${origin}/openapi.json`,
+      },
+      404
+    );
+  } catch (err) {
+    if (err instanceof ForensicsError) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: err.code,
+          error: err.message,
+          ...(err.details ? { details: err.details } : {}),
+        },
+        err.status
+      );
+    }
+
+    return jsonResponse(
+      {
+        ok: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Unexpected internal server error",
+      },
+      500
+    );
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    return handleRequest(request, env, ctx, fetch);
+  },
+};
