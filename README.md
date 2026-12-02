@@ -1,5 +1,6 @@
 # Solana Forensics MCP
 
+[![Drax3041-tech/solana-forensics-mcp MCP server](https://glama.ai/mcp/servers/Drax3041-tech/solana-forensics-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Drax3041-tech/solana-forensics-mcp)
 [![Solana Forensics MCP connector](https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp)
 
 Real-time **Solana SPL & Token-2022 security forensics API + Remote Streamable HTTP MCP Server** running on Cloudflare Workers.
