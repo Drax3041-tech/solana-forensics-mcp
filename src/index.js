@@ -1,5 +1,6 @@
 import { CREDIT_PACKS, getConfig, PRICING } from "./config.js";
 import {
+  buildLlmsTxt,
   buildMcpServerCard,
   buildOpenApiSpec,
   buildX402Discovery,
@@ -164,6 +165,28 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           facilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
         })
+      );
+    }
+
+    if (method === "GET" && pathname === "/llms.txt") {
+      const [facilitatorInfo, usdcAta] = await Promise.all([
+        getFacilitatorInfo(env, fetchImpl),
+        checkUsdcAtaInitialized(env, fetchImpl),
+      ]);
+      return new Response(
+        buildLlmsTxt(origin, {
+          config,
+          facilitatorInfo,
+          usdcAtaInitialized: usdcAta.initialized,
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "public, max-age=120",
+            ...CORS_HEADERS,
+          },
+        }
       );
     }
 

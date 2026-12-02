@@ -69,6 +69,15 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
           },
         },
       },
+      "/llms.txt": {
+        get: {
+          operationId: "getLlmsTxt",
+          summary: "Agent-readable llms.txt index of endpoints, MCP tools, and Solana/x402 payment rails",
+          responses: {
+            200: { description: "Plain-text Markdown llms.txt index" },
+          },
+        },
+      },
       "/v1/preview/mint/{mint}": {
         get: {
           operationId: "previewSolanaMint",
@@ -441,4 +450,53 @@ curl -s -H "X-API-Key: sf_live_..." ${origin}/v1/audit/mint/2b1kV6DkPAnxd5ixfnxC
   </main>
 </body>
 </html>`;
+}
+
+export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
+  const activeX402Assets = usdcAtaInitialized
+    ? "USDT, USDC"
+    : "USDT (USDC auto-enables when canonical ATA initializes)";
+  const packLines = Object.values(CREDIT_PACKS).map(
+    (p) => `- ${p.id} ($${p.usd.toFixed(2)} USD): ${p.credits} calls${p.durationDays ? ` / ${p.durationDays}d` : ""} — ${p.label}`
+  );
+
+  return [
+    `# ${config.serviceName} (v${config.serviceVersion})`,
+    "",
+    "> Deterministic Solana SPL & Token-2022 security forensics API and Remote MCP Server. Audits mint/freeze authorities, dangerous Token-2022 extensions (PermanentDelegate, TransferHook, TransferFeeConfig, DefaultAccountState, MintCloseAuthority, Pausable, NonTransferable), top-20 holder concentration, and wallet exposure.",
+    "",
+    "## Discovery",
+    `- Homepage: ${origin}/`,
+    `- Health & Active Rails: ${origin}/health`,
+    `- OpenAPI 3.1 Spec: ${origin}/openapi.json`,
+    `- Remote MCP Endpoint (Streamable HTTP JSON-RPC 2.0): ${origin}/mcp`,
+    `- MCP Server Card: ${origin}/.well-known/mcp/server-card.json`,
+    `- x402 Discovery Manifest: ${origin}/.well-known/x402.json`,
+    `- Credit Packs JSON: ${origin}/v1/packs`,
+    "- Source Repository: https://github.com/Drax3041-tech/solana-forensics-mcp",
+    "- Official MCP Registry: io.github.Drax3041-tech/solana-forensics-mcp",
+    "",
+    "## Free Preview Endpoint (20/day/IP, no auth)",
+    `- GET ${origin}/v1/preview/mint/{mint} — Basic SPL & Token-2022 authorities, extensions, and preview risk score (example: ${origin}/v1/preview/mint/${config.defaultPreviewMint})`,
+    "",
+    "## Paid REST Endpoints",
+    `- GET ${origin}/v1/audit/mint/{mint} ($${PRICING.auditMint.usd.toFixed(2)}) — Deep mint forensics + top-20 concentration + recent activity + 0-100 risk score`,
+    `- GET ${origin}/v1/audit/wallet/{address} ($${PRICING.auditWallet.usd.toFixed(2)}) — Wallet SOL, SPL & Token-2022 exposure, frozen & dust flags`,
+    `- POST ${origin}/v1/audit/batch ($${PRICING.auditBatch.usd.toFixed(2)}) — Batch deep audit for up to 10 mints in one call`,
+    "",
+    "## Remote MCP Tools (POST /mcp)",
+    "- preview_solana_mint (FREE, 20/day/IP)",
+    `- audit_solana_mint ($${PRICING.auditMint.usd.toFixed(2)})`,
+    `- audit_solana_wallet ($${PRICING.auditWallet.usd.toFixed(2)})`,
+    `- batch_audit_solana_mints ($${PRICING.auditBatch.usd.toFixed(2)})`,
+    "",
+    "## Permissionless Payment Rails (Solana Mainnet-Beta)",
+    `- Network: ${config.solanaNetworkCaip2}`,
+    `- Settlement Wallet: ${config.settlementWallet}`,
+    `- Rail 1 (x402 v2): Facilitator ${facilitatorInfo.url} (feePayer ${facilitatorInfo.feePayer}); active x402 assets: ${activeX402Assets}. Send PAYMENT-SIGNATURE header or MCP _meta["x402/payment"].`,
+    `- Rail 2 (Direct Solana Tx Proof): Send SOL, USDT (${config.usdtMint}), or USDC (${config.usdcMint}) directly to ${config.settlementWallet} and pass X-Solana-Tx: <signature>.`,
+    `- Rail 3 (Prepaid API Key Packs): Redeem any confirmed SOL, USDT, or USDC tx at POST ${origin}/v1/keys/redeem and pass X-API-Key: <key>.`,
+    ...packLines,
+    "",
+  ].join("\n");
 }

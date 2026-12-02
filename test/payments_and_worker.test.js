@@ -502,7 +502,17 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
   const openapi = await (await handleRequest(new Request(`${origin}/openapi.json`), env, null, mockFetch)).json();
   assert.equal(openapi.openapi, "3.1.0");
   assert.equal(openapi.servers[0].url, origin);
+  assert.ok(openapi.paths["/llms.txt"]);
   assert.ok(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"]);
+
+  const llmsRes = await handleRequest(new Request(`${origin}/llms.txt`), env, null, mockFetch);
+  assert.equal(llmsRes.status, 200);
+  assert.match(llmsRes.headers.get("content-type") || "", /text\/plain/i);
+  const llmsTxt = await llmsRes.text();
+  assert.match(llmsTxt, /\/mcp/);
+  assert.match(llmsTxt, /\/openapi\.json/);
+  assert.match(llmsTxt, /\/v1\/preview\/mint\//);
+  assert.match(llmsTxt, /\/v1\/keys\/redeem/);
 
   const card = await (await handleRequest(new Request(`${origin}/.well-known/mcp/server-card.json`), env, null, mockFetch)).json();
   assert.equal(card.transport.url, `${origin}/mcp`);
