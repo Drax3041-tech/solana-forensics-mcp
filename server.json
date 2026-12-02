@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Drax3041-tech/solana-forensics-mcp",
   "title": "Solana Forensics MCP",
-  "description": "Solana SPL & Token-2022 rug forensics, authority audit, and holder concentration MCP server.",
-  "version": "1.0.0",
+  "description": "Solana SPL/Token-2022 rug forensics and deterministic Solana payment receipt verification MCP.",
+  "version": "1.1.0",
   "websiteUrl": "https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev",
   "repository": {
     "url": "https://github.com/Drax3041-tech/solana-forensics-mcp",

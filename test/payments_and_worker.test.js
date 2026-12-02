@@ -516,7 +516,7 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
 
   const card = await (await handleRequest(new Request(`${origin}/.well-known/mcp/server-card.json`), env, null, mockFetch)).json();
   assert.equal(card.transport.url, `${origin}/mcp`);
-  assert.equal(card.tools.length, 4);
+  assert.equal(card.tools.length, 7);
 
   const x402Manifest = await (await handleRequest(new Request(`${origin}/.well-known/x402.json`), env, null, mockFetch)).json();
   assert.equal(x402Manifest.x402Version, 2);
@@ -561,7 +561,7 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
       mockFetch
     )
   ).json();
-  assert.equal(mcpList.result.tools.length, 4);
+  assert.equal(mcpList.result.tools.length, 7);
 
   const mcpPreview = await (
     await handleRequest(

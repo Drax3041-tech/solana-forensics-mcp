@@ -14,6 +14,11 @@ test("landing retains Glama and renders standalone checkout and preview controls
  for (const id of ["preview","pack","asset","copy-wallet","copy-uri","copy-key","redeem","signature","qr"]) assert.ok(html.includes('id="wave6-'+id+'"'),id);
  assert.match(html, /action="\/v1\/keys\/redeem"/);
  assert.match(html, /<template id="wave6-qr-starter-USDT"><svg/);
+ assert.match(html, /<template id="wave6-qr-receipt_kit-USDT"><svg/);
+ assert.ok(html.includes('id="wave6-receipt-sample"'));
+ assert.ok(html.includes("Preview $2 Receipt Kit Sample"));
+ assert.ok(html.includes("~0.00149 SOL refundable token-account rent funded by sender plus network fees"));
+ assert.doesNotMatch(html, /Phantom|Solflare/i);
  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
  assert.equal(scripts.length,1);
  assert.doesNotThrow(() => new vm.Script(scripts[0][1]));

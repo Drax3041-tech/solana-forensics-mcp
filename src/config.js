@@ -1,6 +1,6 @@
 export const DEFAULTS = Object.freeze({
   serviceName: "Solana Forensics MCP",
-  serviceVersion: "1.0.0",
+  serviceVersion: "1.1.0",
   solanaNetworkCaip2: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
   settlementWallet: "CU3jGXaBX3TLR24iY9SPcoFWbg5vKpyFKQMjuk9DFckt",
   usdtMint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
@@ -9,6 +9,7 @@ export const DEFAULTS = Object.freeze({
   usdcAta: "B1vzGkmrQSQhEBb9HBsuC7DpcwdeXUZLVZZYZd8kBjQr",
   splTokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   token2022Program: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  associatedTokenProgram: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   systemProgram: "11111111111111111111111111111111",
   defaultPreviewMint: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", // PYUSD (Token-2022)
   primaryFacilitatorUrl: "https://facilitator.payai.network",
@@ -28,20 +29,25 @@ export const DEFAULTS = Object.freeze({
   solSlippageTolerance: 0.03,
 });
 
+export const USDC_ATA_RENT_DISCLOSURE =
+  "First USDC payment to this wallet may require ~0.00149 SOL refundable token-account rent funded by sender plus network fees; SOL and USDT require no new recipient account.";
+
 export const PRICING = Object.freeze({
   auditMint: Object.freeze({
     id: "audit_mint",
     usd: 0.02,
     atomicStable: "20000", // 6 decimals
     apiKeyCalls: 1,
-    description: "Deep Solana SPL & Token-2022 mint audit with extensions, authorities, top-20 concentration, and deterministic rug risk score",
+    description:
+      "Deep Solana SPL & Token-2022 mint audit with extensions, authorities, top-20 concentration, and deterministic rug risk score",
   }),
   auditWallet: Object.freeze({
     id: "audit_wallet",
     usd: 0.02,
     atomicStable: "20000",
     apiKeyCalls: 1,
-    description: "Solana wallet counterparty, SOL balance, SPL & Token-2022 exposure, frozen account, and dust audit",
+    description:
+      "Solana wallet counterparty, SOL balance, SPL & Token-2022 exposure, frozen account, and dust audit",
   }),
   auditBatch: Object.freeze({
     id: "audit_batch",
@@ -49,17 +55,45 @@ export const PRICING = Object.freeze({
     atomicStable: "50000",
     apiKeyCalls: 3,
     maxMints: 10,
-    description: "Batch deep Solana mint audit for up to 10 SPL/Token-2022 mints in one request",
+    description:
+      "Batch deep Solana mint audit for up to 10 SPL/Token-2022 mints in one request",
+  }),
+  receiptCheck: Object.freeze({
+    id: "receipt_check",
+    usd: 0.02,
+    atomicStable: "20000",
+    apiKeyCalls: 1,
+    description:
+      "Finalized Solana payment receipt verification & reconciliation check (recipient, mint/SOL, atomic amount, and optional reference key)",
+  }),
+  receiptFixtures: Object.freeze({
+    id: "receipt_fixtures",
+    usd: 2.0,
+    atomicStable: "2000000",
+    apiKeyCalls: 100,
+    fixturePackAccess: true,
+    description:
+      "12-case Solana Payment Receipt & Reconciliation JSONL fixture pack with SHA-256 manifest and runnable Node.js local verifier harness",
   }),
 });
 
 export const CREDIT_PACKS = Object.freeze({
+  receipt_kit: Object.freeze({
+    id: "receipt_kit",
+    name: "Payment Receipt Kit ($2 Pack)",
+    usd: 2.0,
+    atomicStable: "2000000",
+    calls: 100,
+    includesFixturePack: true,
+    ttlDays: null,
+  }),
   starter: Object.freeze({
     id: "starter",
     name: "Starter Credit Pack",
     usd: 2.0,
     atomicStable: "2000000",
     calls: 150,
+    includesFixturePack: true,
     ttlDays: null,
   }),
   builder: Object.freeze({
@@ -68,6 +102,7 @@ export const CREDIT_PACKS = Object.freeze({
     usd: 5.0,
     atomicStable: "5000000",
     calls: 500,
+    includesFixturePack: true,
     ttlDays: null,
   }),
   pro_30d: Object.freeze({
@@ -76,14 +111,18 @@ export const CREDIT_PACKS = Object.freeze({
     usd: 15.0,
     atomicStable: "15000000",
     calls: 5000,
+    includesFixturePack: true,
     ttlDays: 30,
   }),
 });
 
 export function getConfig(env = {}) {
-  const rpcList = typeof env.SOLANA_RPC_URLS === "string" && env.SOLANA_RPC_URLS.trim()
-    ? env.SOLANA_RPC_URLS.split(",").map((s) => s.trim()).filter(Boolean)
-    : DEFAULTS.solanaRpcUrls;
+  const rpcList =
+    typeof env.SOLANA_RPC_URLS === "string" && env.SOLANA_RPC_URLS.trim()
+      ? env.SOLANA_RPC_URLS.split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : DEFAULTS.solanaRpcUrls;
 
   const parsedFreeLimit = Number.parseInt(env.FREE_PREVIEW_DAILY_LIMIT ?? "", 10);
 
@@ -98,14 +137,16 @@ export function getConfig(env = {}) {
     usdcAta: env.USDC_ATA || DEFAULTS.usdcAta,
     splTokenProgram: DEFAULTS.splTokenProgram,
     token2022Program: DEFAULTS.token2022Program,
+    associatedTokenProgram: DEFAULTS.associatedTokenProgram,
     systemProgram: DEFAULTS.systemProgram,
     defaultPreviewMint: DEFAULTS.defaultPreviewMint,
     primaryFacilitatorUrl: env.PRIMARY_FACILITATOR_URL || DEFAULTS.primaryFacilitatorUrl,
     fallbackFacilitatorUrl: env.FALLBACK_FACILITATOR_URL || DEFAULTS.fallbackFacilitatorUrl,
     solanaRpcUrls: rpcList,
-    freePreviewDailyLimit: Number.isFinite(parsedFreeLimit) && parsedFreeLimit > 0
-      ? parsedFreeLimit
-      : DEFAULTS.freePreviewDailyLimit,
+    freePreviewDailyLimit:
+      Number.isFinite(parsedFreeLimit) && parsedFreeLimit > 0
+        ? parsedFreeLimit
+        : DEFAULTS.freePreviewDailyLimit,
     rpcCacheTtlSeconds: DEFAULTS.rpcCacheTtlSeconds,
     usdcAtaCacheTtlSeconds: DEFAULTS.usdcAtaCacheTtlSeconds,
     facilitatorCacheTtlSeconds: DEFAULTS.facilitatorCacheTtlSeconds,

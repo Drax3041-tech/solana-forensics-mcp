@@ -1,4 +1,5 @@
 import qrcode from "qrcode-generator";
+import { USDC_ATA_RENT_DISCLOSURE } from "./config.js";
 
 export function solanaPayUri(wallet, amount, mint) {
   const query = new URLSearchParams({ amount: String(amount) });
@@ -117,6 +118,25 @@ function bindConversion(config) {
   for (const button of id("preview").querySelectorAll("[data-mint]")) button.onclick = () => {
     id("mint").value = button.dataset.mint; preview(button.dataset.mint);
   };
+  if (id("receipt-sample")) {
+    id("receipt-sample").onclick = async () => {
+      const out = id("receipt-sample-out");
+      set("receipt-sample-status", "Loading $2 Receipt Kit free sample…");
+      out.hidden = true;
+      try {
+        const data = await api("/v1/payment-receipts/sample");
+        out.textContent = JSON.stringify({
+          sample_receipt: data.sample_receipt,
+          schema_required_fields: data.schema?.required || [],
+          paid_kit: data.paid_kit,
+        }, null, 2);
+        out.hidden = false;
+        set("receipt-sample-status", "Loaded normalized receipt sample, JSON schema, and $2 Receipt Kit metadata.");
+      } catch (error) {
+        set("receipt-sample-status", error.message);
+      }
+    };
+  }
 
   id("redeem").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -173,9 +193,13 @@ export function conversionPanel({ wallet, usdcMint, usdtMint, packs, mint = fals
     '<section id="wave6-panel"><h2>Try it live, then get an API key</h2>',
     '<form id="wave6-preview" action="/"><fieldset><legend>Live free preview</legend>',
     mint ? '<label>Mint <input id="wave6-mint" autocomplete="off" spellcheck="false" maxlength="44"></label><button type="button" data-mint="2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo">PYUSD</button><button type="button" data-mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>' : '',
-    '<button type="submit">Run live preview</button><p id="wave6-preview-status" role="status"></p><ul id="wave6-preview-data"></ul></fieldset></form>',
+    '<button type="submit">Run live preview</button>',
+    mint ? ' <button type="button" id="wave6-receipt-sample">Preview $2 Receipt Kit Sample</button>' : '',
+    '<p id="wave6-preview-status" role="status"></p><ul id="wave6-preview-data"></ul>',
+    mint ? '<p id="wave6-receipt-sample-status" role="status"></p><pre id="wave6-receipt-sample-out" hidden></pre>' : '',
+    '</fieldset></form>',
     '<fieldset><legend>1. Select a credit pack and pay on Solana mainnet</legend><label>Credit pack <select id="wave6-pack"></select></label><label>Asset <select id="wave6-asset"><option>USDT</option><option>USDC</option><option>SOL</option></select></label>',
-    '<p>For a first direct USDC transfer, use a Solana Pay-compatible wallet that can create the recipient token account, such as Phantom or Solflare. This is separate from x402 USDC availability. SOL amounts are estimates based on the quoted exchange rate.</p>',
+    '<p>' + USDC_ATA_RENT_DISCLOSURE + ' This is separate from x402 availability (x402 uses USDT until the canonical USDC ATA is initialized). SOL amounts are estimates based on the quoted exchange rate.</p>',
     '<p>Wallet: <code id="wave6-wallet"></code> <button type="button" id="wave6-copy-wallet">Copy wallet address</button></p>',
     '<div id="wave6-qr"></div><p><code id="wave6-uri"></code> <button type="button" id="wave6-copy-uri">Copy Solana Pay URI</button></p><p id="wave6-copy-status" role="status"></p>',
     templates, '</fieldset>',

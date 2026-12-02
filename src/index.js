@@ -11,10 +11,17 @@ import {
   authorizePaidRequest,
   checkFreePreviewRateLimit,
   checkUsdcAtaInitialized,
+  extractAuthFromRequest,
   getFacilitatorInfo,
   getSolPriceUsd,
   redeemApiKeyFromTx,
 } from "./payments.js";
+import {
+  buildPaymentFixturePack,
+  buildPaymentReceiptSample,
+  checkPaymentReceipt,
+  validateReceiptCheckParams,
+} from "./receipts.js";
 import {
   auditMint,
   auditWallet,
@@ -348,6 +355,105 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
 
       const result = await batchAuditMints(mints, { env, fetchImpl });
       return jsonResponse({ ...result, paymentRail: auth.rail }, 200, auth.responseHeaders || {});
+    }
+
+    // 7b. Free Payment Receipt Sample & Schema: GET /v1/payment-receipts/sample
+    if (method === "GET" && pathname === "/v1/payment-receipts/sample") {
+      const sample = buildPaymentReceiptSample(origin, env);
+      return jsonResponse(sample, 200, { "cache-control": "public, max-age=300" });
+    }
+
+    // 7c. Paid Solana Payment Receipt Check ($0.02): GET /v1/payment-receipts/check
+    if (method === "GET" && pathname === "/v1/payment-receipts/check") {
+      const rawParams = {
+        signature: url.searchParams.get("signature") ?? "",
+        recipient: url.searchParams.get("recipient") ?? "",
+        mint: url.searchParams.get("mint") ?? "",
+        amount_atomic: url.searchParams.get("amount_atomic") ?? "",
+        reference: url.searchParams.get("reference") ?? "",
+      };
+
+      // Validate before charging when credentials are present; return 402 first on unauthenticated probes
+      const { apiKey, solanaTx, paymentSignature } = extractAuthFromRequest(request);
+      if (apiKey || solanaTx || paymentSignature) {
+        validateReceiptCheckParams(rawParams);
+      }
+
+      const auth = await authorizePaidRequest({
+        request,
+        pricing: PRICING.receiptCheck,
+        resourceUrl: `${origin}/v1/payment-receipts/check${url.search}`,
+        method: "GET",
+        inputSchema: {
+          queryParams: {
+            signature: rawParams.signature || "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+            recipient: rawParams.recipient || config.settlementWallet,
+            ...(rawParams.mint ? { mint: rawParams.mint } : { mint: config.usdtMint }),
+            ...(rawParams.amount_atomic ? { amount_atomic: rawParams.amount_atomic } : { amount_atomic: "2000000" }),
+            ...(rawParams.reference ? { reference: rawParams.reference } : {}),
+          },
+        },
+        outputExample: {
+          schema_version: "1.0",
+          mode: "payment_receipt_check",
+          status: "verified",
+          attestation_grade: true,
+          commitment: "finalized",
+          mismatch_reasons: [],
+        },
+        env,
+        fetchImpl,
+      });
+
+      if (!auth.authorized) {
+        return paymentFailureResponse(auth);
+      }
+
+      const result = await checkPaymentReceipt(rawParams, { env, fetchImpl });
+      return jsonResponse(
+        { ...result.receipt, paymentRail: auth.rail },
+        result.httpStatus,
+        auth.responseHeaders || {}
+      );
+    }
+
+    // 7d. Paid 12-Case Payment Receipt Fixture Pack ($2.00): GET /v1/payment-receipts/fixtures
+    if (method === "GET" && pathname === "/v1/payment-receipts/fixtures") {
+      const version = (url.searchParams.get("version") || "1").trim();
+      const { apiKey, solanaTx, paymentSignature } = extractAuthFromRequest(request);
+      if ((apiKey || solanaTx || paymentSignature) && version !== "1") {
+        return jsonResponse(
+          {
+            ok: false,
+            code: "UNSUPPORTED_FIXTURE_VERSION",
+            error: `Unsupported fixture pack version '${version}'. Supported versions: 1`,
+          },
+          400
+        );
+      }
+
+      const auth = await authorizePaidRequest({
+        request,
+        pricing: PRICING.receiptFixtures,
+        resourceUrl: `${origin}/v1/payment-receipts/fixtures?version=${encodeURIComponent(version)}`,
+        method: "GET",
+        inputSchema: { queryParams: { version: "1" } },
+        outputExample: {
+          mode: "payment_fixture_pack",
+          pack_id: "solana-payment-receipt-fixtures-v1",
+          version: "1",
+          case_count: 12,
+        },
+        env,
+        fetchImpl,
+      });
+
+      if (!auth.authorized) {
+        return paymentFailureResponse(auth);
+      }
+
+      const pack = await buildPaymentFixturePack(version, env);
+      return jsonResponse({ ...pack, paymentRail: auth.rail }, 200, auth.responseHeaders || {});
     }
 
     // 8. Permissionless Solana Tx -> API Key Redemption: POST /v1/keys/redeem

@@ -1,7 +1,7 @@
 {
   "name": "solana-forensics-mcp",
-  "version": "1.0.0",
-  "description": "Solana Token-2022, Authority & Rug Forensics API + Remote MCP Server with Dual-Rail Solana & x402 Payments",
+  "version": "1.1.0",
+  "description": "Solana Token-2022, Rug Forensics & Payment Receipt Reconciliation API + Remote MCP Server with Dual-Rail Solana & x402 Payments",
   "type": "module",
   "private": false,
   "scripts": {

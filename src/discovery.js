@@ -1,15 +1,20 @@
 import { conversionPanel } from "./conversion.js";
-import { CREDIT_PACKS, PRICING } from "./config.js";
+import { CREDIT_PACKS, PRICING, USDC_ATA_RENT_DISCLOSURE } from "./config.js";
 import { MCP_TOOLS } from "./mcp.js";
 
+const SAMPLE_RECEIPT_SIGNATURE =
+  "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222";
+const SAMPLE_RECEIPT_REFERENCE = "DeXterR2kQm8AvRHnNPatWkE46TfAcMeBDjb6FySoAb8";
+
 function buildAcceptedAssets(config, usdcAtaInitialized) {
-  const assets = [
+  return [
     {
       symbol: "USDT",
       mint: config.usdtMint,
       decimals: 6,
       x402Active: true,
       directSolanaPay: true,
+      note: "Active on both x402 v2 and direct Solana Pay; recipient ATA already initialized.",
     },
     {
       symbol: "USDC",
@@ -19,7 +24,7 @@ function buildAcceptedAssets(config, usdcAtaInitialized) {
       directSolanaPay: true,
       note: usdcAtaInitialized
         ? "Canonical USDC ATA initialized; active on both x402 and direct Solana Pay."
-        : "Direct Solana Pay USDC active now (auto-initializes canonical USDC ATA); x402 USDC auto-enables upon ATA initialization.",
+        : `${USDC_ATA_RENT_DISCLOSURE} x402 USDC stays disabled until canonical ATA initializes.`,
     },
     {
       symbol: "SOL",
@@ -27,9 +32,9 @@ function buildAcceptedAssets(config, usdcAtaInitialized) {
       decimals: 9,
       x402Active: false,
       directSolanaPay: true,
+      note: "Active for direct Solana Pay transfers and API key pack redemptions; requires no new recipient account.",
     },
   ];
-  return assets;
 }
 
 export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
@@ -57,7 +62,7 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
       title: config.serviceName,
       version: config.serviceVersion,
       description:
-        "Deterministic Solana SPL & Token-2022 security forensics API + Remote MCP server. Audits mint/freeze authorities, dangerous Token-2022 extensions (PermanentDelegate, TransferHook, TransferFeeConfig, DefaultAccountState, MintCloseAuthority, Pausable, NonTransferable), top-20 holder concentration, and wallet Token-2022 exposure.",
+        "Deterministic Solana SPL & Token-2022 security forensics + Solana Payment Receipt & Reconciliation Kit API and Remote MCP Server. Audits mint/freeze authorities, dangerous Token-2022 extensions, top-20 holder concentration, wallet exposure, and finalized Solana payment receipts with a $2 12-case reconciliation fixture pack.",
     },
     servers: [{ url: origin }],
     paths: {
@@ -96,6 +101,97 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
             200: { description: "Preview mint security report" },
             400: { description: "Invalid base58 address" },
             429: { description: "Daily free preview rate limit exceeded" },
+          },
+        },
+      },
+      "/v1/payment-receipts/sample": {
+        get: {
+          operationId: "getPaymentReceiptSample",
+          summary: "Free normalized Solana payment receipt example, JSON schema, and copyable Node.js reconciliation snippet",
+          responses: {
+            200: { description: "Normalized Solana payment receipt sample, schema, and snippet" },
+          },
+        },
+      },
+      "/v1/payment-receipts/check": {
+        get: {
+          operationId: "checkSolanaPaymentReceipt",
+          summary:
+            "Verify a finalized Solana payment transaction against recipient, mint/SOL, atomic amount, and optional reference ($0.02)",
+          "x-payment-info": xPaymentInfo(PRICING.receiptCheck),
+          parameters: [
+            {
+              name: "signature",
+              in: "query",
+              required: true,
+              schema: { type: "string" },
+              example: SAMPLE_RECEIPT_SIGNATURE,
+              description: "Solana base58 transaction signature (64 decoded bytes)",
+            },
+            {
+              name: "recipient",
+              in: "query",
+              required: true,
+              schema: { type: "string" },
+              example: config.settlementWallet,
+              description: "Expected recipient Solana base58 wallet address",
+            },
+            {
+              name: "mint",
+              in: "query",
+              required: false,
+              schema: { type: "string" },
+              example: config.usdtMint,
+              description: "Optional SPL token mint pubkey (omit or pass 'SOL' for native SOL)",
+            },
+            {
+              name: "amount_atomic",
+              in: "query",
+              required: false,
+              schema: { type: "string", pattern: "^[1-9][0-9]*$" },
+              example: "2000000",
+              description: "Optional minimum expected amount in atomic units",
+            },
+            {
+              name: "reference",
+              in: "query",
+              required: false,
+              schema: { type: "string" },
+              example: SAMPLE_RECEIPT_REFERENCE,
+              description: "Optional base58 Solana reference pubkey required for attestation_grade=true",
+            },
+          ],
+          responses: {
+            200: {
+              description:
+                "Normalized payment receipt classification (verified, mismatch, failed_on_chain, not_found_or_unfinalized)",
+            },
+            400: { description: "Invalid signature, recipient, mint, amount_atomic, or reference" },
+            402: { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header + direct Solana Pay alternatives)" },
+            503: { description: "Solana RPC unavailable (status=rpc_unavailable; never returns false mismatch)" },
+          },
+        },
+      },
+      "/v1/payment-receipts/fixtures": {
+        get: {
+          operationId: "getPaymentFixturePack",
+          summary:
+            "Download the deterministic 12-case Solana payment receipt JSONL fixture pack, SHA-256 manifest, and runnable Node.js local verifier ($2.00 Pack)",
+          "x-payment-info": xPaymentInfo(PRICING.receiptFixtures),
+          parameters: [
+            {
+              name: "version",
+              in: "query",
+              required: false,
+              schema: { type: "string", enum: ["1"], default: "1" },
+              example: "1",
+              description: "Fixture pack version (default '1')",
+            },
+          ],
+          responses: {
+            200: { description: "12-case JSONL fixture pack, SHA-256 manifest, and Node.js local verifier harness" },
+            400: { description: "Unsupported fixture pack version" },
+            402: { description: "Payment Required ($2.00 x402 USDT, X-Solana-Tx, or redeemed $2 receipt_kit X-API-Key)" },
           },
         },
       },
@@ -199,7 +295,7 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
       "/mcp": {
         post: {
           operationId: "mcpJsonRpc",
-          summary: "Streamable HTTP JSON-RPC 2.0 Remote MCP Server endpoint",
+          summary: "Streamable HTTP JSON-RPC 2.0 Remote MCP Server endpoint (7 tools)",
           responses: {
             200: { description: "JSON-RPC 2.0 MCP response" },
           },
@@ -216,7 +312,7 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaIni
     title: config.serviceName,
     version: config.serviceVersion,
     description:
-      "Deterministic Solana SPL & Token-2022 rug forensics, extension safety audit, top-20 concentration, and wallet exposure MCP server.",
+      "Deterministic Solana SPL & Token-2022 rug forensics, extension safety audit, wallet exposure, and Solana Payment Receipt & Reconciliation Kit MCP server.",
     homepage: origin,
     openapi: `${origin}/openapi.json`,
     transport: {
@@ -224,7 +320,7 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaIni
       url: `${origin}/mcp`,
     },
     authentication: {
-      freeTools: ["preview_solana_mint"],
+      freeTools: ["preview_solana_mint", "payment_receipt_sample"],
       paidRails: [
         "x402 v2 (_meta['x402/payment'] or PAYMENT-SIGNATURE header)",
         "X-API-Key / Authorization: Bearer (redeemed via POST /v1/keys/redeem)",
@@ -237,6 +333,7 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaIni
       facilitator: facilitatorInfo.url,
       feePayer: facilitatorInfo.feePayer,
       usdcAtaInitialized: Boolean(usdcAtaInitialized),
+      usdcAtaDisclosure: USDC_ATA_RENT_DISCLOSURE,
       assets: buildAcceptedAssets(config, usdcAtaInitialized),
       creditPacks: Object.values(CREDIT_PACKS),
     },
@@ -251,6 +348,20 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaIni
 
 export function buildX402Discovery(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
   const activeAssets = usdcAtaInitialized ? [config.usdtMint, config.usdcMint] : [config.usdtMint];
+  const makeBazaar = (method, input, outputExample) => ({
+    bazaar: {
+      info: {
+        input: { type: "http", method, ...input },
+        output: { type: "json", example: outputExample },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input"],
+      },
+    },
+  });
+
   return {
     x402Version: 2,
     serviceName: config.serviceName,
@@ -264,28 +375,93 @@ export function buildX402Discovery(origin, { config, facilitatorInfo, usdcAtaIni
     },
     usdcAta: config.usdcAta,
     usdcAtaInitialized: Boolean(usdcAtaInitialized),
+    usdcAtaDisclosure: USDC_ATA_RENT_DISCLOSURE,
     activeX402Assets: activeAssets,
     resources: [
+      {
+        url: `${origin}/v1/payment-receipts/check`,
+        method: "GET",
+        priceUsd: PRICING.receiptCheck.usd,
+        amountAtomic: PRICING.receiptCheck.atomicStable,
+        assets: activeAssets,
+        description: PRICING.receiptCheck.description,
+        extensions: makeBazaar(
+          "GET",
+          {
+            queryParams: {
+              signature: SAMPLE_RECEIPT_SIGNATURE,
+              recipient: config.settlementWallet,
+              mint: config.usdtMint,
+              amount_atomic: "2000000",
+              reference: SAMPLE_RECEIPT_REFERENCE,
+            },
+          },
+          {
+            schema_version: "1.0",
+            mode: "payment_receipt_check",
+            status: "verified",
+            attestation_grade: true,
+            commitment: "finalized",
+            mismatch_reasons: [],
+          }
+        ),
+      },
+      {
+        url: `${origin}/v1/payment-receipts/fixtures`,
+        method: "GET",
+        priceUsd: PRICING.receiptFixtures.usd,
+        amountAtomic: PRICING.receiptFixtures.atomicStable,
+        assets: activeAssets,
+        description: PRICING.receiptFixtures.description,
+        extensions: makeBazaar(
+          "GET",
+          { queryParams: { version: "1" } },
+          {
+            mode: "payment_fixture_pack",
+            pack_id: "solana-payment-receipt-fixtures-v1",
+            version: "1",
+            case_count: 12,
+          }
+        ),
+      },
       {
         url: `${origin}/v1/audit/mint/{mint}`,
         method: "GET",
         priceUsd: PRICING.auditMint.usd,
         amountAtomic: PRICING.auditMint.atomicStable,
+        assets: activeAssets,
         description: PRICING.auditMint.description,
+        extensions: makeBazaar(
+          "GET",
+          { pathParams: { mint: config.defaultPreviewMint } },
+          { mode: "deep_audit", mint: config.defaultPreviewMint, riskScore: 85, riskLevel: "critical" }
+        ),
       },
       {
         url: `${origin}/v1/audit/wallet/{address}`,
         method: "GET",
         priceUsd: PRICING.auditWallet.usd,
         amountAtomic: PRICING.auditWallet.atomicStable,
+        assets: activeAssets,
         description: PRICING.auditWallet.description,
+        extensions: makeBazaar(
+          "GET",
+          { pathParams: { address: config.settlementWallet } },
+          { mode: "wallet_audit", address: config.settlementWallet, solBalance: { sol: 0.056 } }
+        ),
       },
       {
         url: `${origin}/v1/audit/batch`,
         method: "POST",
         priceUsd: PRICING.auditBatch.usd,
         amountAtomic: PRICING.auditBatch.atomicStable,
+        assets: activeAssets,
         description: PRICING.auditBatch.description,
+        extensions: makeBazaar(
+          "POST",
+          { bodyType: "json", bodyFields: { mints: [config.defaultPreviewMint] } },
+          { mode: "batch_mint_audit", requestedCount: 1, succeededCount: 1 }
+        ),
       },
     ],
     mcpEndpoint: `${origin}/mcp`,
@@ -329,7 +505,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${config.serviceName} — Solana Token-2022 & Rug Forensics API + MCP</title>
+  <title>${config.serviceName} v${config.serviceVersion} — Solana Forensics &amp; $2 Payment Receipt Kit</title>
   <style>
     :root { --bg: #0b0f17; --card: #131a26; --border: #223047; --text: #e6edf7; --muted: #93a4bd; --accent: #14f195; --accent2: #9945ff; --warn: #f59e0b; }
     * { box-sizing: border-box; }
@@ -339,7 +515,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
     h2 { font-size: 1.25rem; margin: 28px 0 12px; color: var(--accent); }
     p { color: var(--muted); }
     .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: rgba(20, 241, 149, 0.12); color: var(--accent); border: 1px solid rgba(20, 241, 149, 0.35); margin-right: 8px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
     .card h3 { margin: 0 0 6px; font-size: 1.05rem; color: var(--text); }
     .price { font-size: 1.35rem; font-weight: 700; color: var(--accent); margin: 4px 0 8px; }
@@ -358,20 +534,23 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
 <body>
   <main>
     <div>
+      <span class="badge">v${config.serviceVersion}</span>
       <span class="badge">Solana Mainnet-Beta</span>
-      <span class="badge">Token-2022 Forensics</span>
-      <span class="badge">x402 v2 + Remote MCP</span>
+      <span class="badge">$2 Payment Receipt Kit</span>
+      <span class="badge">Token-2022 Forensics + Remote MCP (7 Tools)</span>
     </div>
     <h1>${config.serviceName}</h1>
-    <p>Deterministic, zero-hallucination Solana SPL &amp; Token-2022 security forensics API and Streamable HTTP Remote MCP Server. Inspect mint/freeze authorities, dangerous Token-2022 extensions (<code>PermanentDelegate</code>, <code>TransferHook</code>, <code>TransferFeeConfig</code>, <code>DefaultAccountState</code>, <code>MintCloseAuthority</code>, <code>Pausable</code>), top-20 holder concentration, and wallet exposure in one call.</p>
+    <p>Deterministic, zero-hallucination <strong>Solana Payment Receipt &amp; Reconciliation Kit</strong> and <strong>SPL / Token-2022 Rug Forensics API + Remote MCP Server</strong>. Reconcile finalized SOL/USDT/USDC payment receipts fail-closed, download the 12-case JSONL fixture pack + local verifier ($2), or inspect dangerous Token-2022 extensions in one call.</p>
 
-    <h2>Try Live Free Previews (20/day/IP)</h2>
+    <h2>Try Live Free Previews (No Signup, No API Key)</h2>
     <div class="card">
-      <p style="margin-top:0">Test real on-chain Token-2022 &amp; SPL detection immediately — no signup, no API key:</p>
+      <p style="margin-top:0">Inspect the free normalized Solana payment receipt schema or run live on-chain Token-2022 checks immediately:</p>
+      <a class="btn" href="${origin}/v1/payment-receipts/sample">Free Receipt Kit Sample + Schema</a>
       <a class="btn" href="${origin}/v1/preview/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo">PYUSD (Token-2022 Extensions)</a>
       <a class="btn" href="${origin}/v1/preview/mint/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC (Classic SPL)</a>
       <a class="btn" href="${origin}/openapi.json">OpenAPI 3.1</a>
-      <a class="btn" href="${origin}/.well-known/mcp/server-card.json">MCP Server Card</a>
+      <a class="btn" href="${origin}/.well-known/mcp/server-card.json">MCP Server Card (7 Tools)</a>
+      <a class="btn" href="${origin}/llms.txt">llms.txt</a>
       <a class="btn" href="${origin}/health">Live Health</a>
       <a class="btn" href="https://github.com/Drax3041-tech/solana-forensics-mcp">GitHub</a>
       <a class="btn" href="https://glama.ai/mcp/connectors/io.github.Drax3041-tech/solana-forensics-mcp">Glama MCP Connector</a>
@@ -380,13 +559,30 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
       </div>
     </div>
 
-  ${conversionPanel({wallet:config.settlementWallet,usdcMint:config.usdcMint,usdtMint:config.usdtMint,mint:true,service:"solana-forensics-mcp",paid:"/v1/audit/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",packs:Object.values(CREDIT_PACKS).map(t=>({id:t.id,name:t.name,usd:t.usd.toFixed(2),calls:t.calls,sol:solPriceUsd>0?(Math.ceil(t.usd / solPriceUsd * 1e9)/1e9).toFixed(9):null}))})}
+  ${conversionPanel({
+    wallet: config.settlementWallet,
+    usdcMint: config.usdcMint,
+    usdtMint: config.usdtMint,
+    mint: true,
+    service: "solana-forensics-mcp",
+    paid: "/v1/payment-receipts/fixtures?version=1",
+    packs: Object.values(CREDIT_PACKS).map((t) => ({
+      id: t.id,
+      name: t.name,
+      usd: t.usd.toFixed(2),
+      calls: t.calls,
+      sol: solPriceUsd > 0 ? (Math.ceil((t.usd / solPriceUsd) * 1e9) / 1e9).toFixed(9) : null,
+    })),
+  })}
     <h2>Endpoints &amp; Pricing</h2>
     <table>
       <thead>
         <tr><th>Route</th><th>MCP Tool</th><th>Price</th><th>Description</th></tr>
       </thead>
       <tbody>
+        <tr><td class="mono">GET /v1/payment-receipts/sample</td><td class="mono">payment_receipt_sample</td><td>FREE</td><td>Normalized Solana payment receipt JSON example, schema &amp; reconciliation snippet</td></tr>
+        <tr><td class="mono">GET /v1/payment-receipts/check</td><td class="mono">check_solana_payment_receipt</td><td>$0.02</td><td>Finalized SOL/SPL payment check (recipient, mint, amount_atomic, reference attestation)</td></tr>
+        <tr><td class="mono">GET /v1/payment-receipts/fixtures?version=1</td><td class="mono">get_payment_fixture_pack</td><td>$2.00 Pack</td><td>12-case deterministic JSONL fixture pack + SHA-256 manifest + runnable Node.js verifier</td></tr>
         <tr><td class="mono">GET /v1/preview/mint/:mint</td><td class="mono">preview_solana_mint</td><td>FREE (20/day)</td><td>Authorities + Token-2022 extensions &amp; preview risk score</td></tr>
         <tr><td class="mono">GET /v1/audit/mint/:mint</td><td class="mono">audit_solana_mint</td><td>$0.02</td><td>Deep mint audit + top-20 concentration + recent activity + 0-100 score</td></tr>
         <tr><td class="mono">GET /v1/audit/wallet/:address</td><td class="mono">audit_solana_wallet</td><td>$0.02</td><td>Wallet SOL, SPL &amp; Token-2022 exposure, frozen &amp; dust flags</td></tr>
@@ -395,13 +591,21 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
       </tbody>
     </table>
 
-    <h2>Permissionless Solana Pay Credit Packs</h2>
-    <p>Send native <strong>SOL</strong>, <strong>USDT</strong>, or <strong>USDC</strong> on Solana Mainnet-Beta directly to <code class="mono">${wallet}</code>, then redeem your transaction signature at <code>POST /v1/keys/redeem</code>.</p>
+    <h2>Permissionless Solana Pay Packs</h2>
+    <p>Send native <strong>SOL</strong>, <strong>USDT</strong>, or <strong>USDC</strong> on Solana Mainnet-Beta directly to <code class="mono">${wallet}</code>, then redeem your transaction signature at <code>POST /v1/keys/redeem</code>. ${USDC_ATA_RENT_DISCLOSURE}</p>
     <div class="grid">
+      <div class="card">
+        <h3>Payment Receipt Kit</h3>
+        <div class="price">$2.00</div>
+        <p>12-case JSONL fixture pack + SHA-256 manifest + local verifier + 100 live API calls. No expiration.</p>
+        <a class="btn" href="${usdtSolanaPay(2, "Receipt Kit")}">Pay 2 USDT</a>
+        <a class="btn" href="${usdcSolanaPay(2, "Receipt Kit")}">Pay 2 USDC</a>
+        <a class="btn" href="${solSolanaPay("Receipt Kit")}">Pay SOL</a>
+      </div>
       <div class="card">
         <h3>Starter Pack</h3>
         <div class="price">$2.00</div>
-        <p>150 deep audit calls (~$0.013/call). No expiration.</p>
+        <p>150 deep audit / receipt calls + fixture pack access. No expiration.</p>
         <a class="btn" href="${usdtSolanaPay(2, "Starter")}">Pay 2 USDT</a>
         <a class="btn" href="${usdcSolanaPay(2, "Starter")}">Pay 2 USDC</a>
         <a class="btn" href="${solSolanaPay("Starter")}">Pay SOL</a>
@@ -409,7 +613,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
       <div class="card">
         <h3>Builder Pack</h3>
         <div class="price">$5.00</div>
-        <p>500 deep audit calls ($0.010/call). No expiration.</p>
+        <p>500 calls + fixture pack access ($0.010/call). No expiration.</p>
         <a class="btn" href="${usdtSolanaPay(5, "Builder")}">Pay 5 USDT</a>
         <a class="btn" href="${usdcSolanaPay(5, "Builder")}">Pay 5 USDC</a>
         <a class="btn" href="${solSolanaPay("Builder")}">Pay SOL</a>
@@ -417,7 +621,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
       <div class="card">
         <h3>Pro 30-Day Pass</h3>
         <div class="price">$15.00</div>
-        <p>5,000 deep audit calls over 30 days ($0.003/call).</p>
+        <p>5,000 calls over 30 days + fixture pack access ($0.003/call).</p>
         <a class="btn" href="${usdtSolanaPay(15, "Pro 30d")}">Pay 15 USDT</a>
         <a class="btn" href="${usdcSolanaPay(15, "Pro 30d")}">Pay 15 USDC</a>
         <a class="btn" href="${solSolanaPay("Pro 30d")}">Pay SOL</a>
@@ -425,29 +629,30 @@ export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInit
     </div>
 
     <h2>Quickstart (curl)</h2>
-    <pre><code># 1. Free preview on PYUSD (Token-2022 with PermanentDelegate &amp; TransferHook)
-curl -s ${origin}/v1/preview/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo | jq .
+    <pre><code># 1. Free Solana payment receipt sample, schema &amp; Node.js snippet
+curl -s ${origin}/v1/payment-receipts/sample | jq .
 
-# 2. Paid deep audit (returns HTTP 402 with x402 v2 PAYMENT-REQUIRED header)
-curl -i ${origin}/v1/audit/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo
+# 2. Paid live finalized payment check (returns HTTP 402 with x402 v2 PAYMENT-REQUIRED header)
+curl -i "${origin}/v1/payment-receipts/check?signature=${SAMPLE_RECEIPT_SIGNATURE}&amp;recipient=${wallet}"
 
-# 3. Redeem a confirmed Solana SOL/USDT/USDC tx into a durable API key
+# 3. Redeem a confirmed $2 Solana SOL/USDT/USDC tx into a durable Receipt Kit API key
 curl -s -X POST ${origin}/v1/keys/redeem \\
   -H "Content-Type: application/json" \\
-  -d '{"txSignature":"&lt;CONFIRMED_MAINNET_TX_SIG&gt;","pack":"builder"}' | jq .
+  -d '{"txSignature":"&lt;CONFIRMED_MAINNET_TX_SIG&gt;","pack":"receipt_kit"}' | jq .
 
-# 4. Call paid endpoint with your API key
-curl -s -H "X-API-Key: sf_live_..." ${origin}/v1/audit/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo | jq .</code></pre>
+# 4. Download the 12-case fixture pack + verifier with your API key
+curl -s -H "X-API-Key: sf_live_..." "${origin}/v1/payment-receipts/fixtures?version=1" | jq .</code></pre>
 
-    <h2>Claude Code / Cursor / Codex Remote MCP Config</h2>
+    <h2>Claude Code / Cursor / Cline / Codex Remote MCP Config</h2>
     <pre><code>${mcpSnippet.replace(/</g, "&lt;")}</code></pre>
 
     <h2>Settlement &amp; x402 Status</h2>
     <div class="card mono">
       Settlement Wallet: ${wallet}<br/>
       x402 Facilitator: ${facilitatorInfo.url} (feePayer: ${facilitatorInfo.feePayer})<br/>
-      Active x402 Assets: ${usdcAtaInitialized ? "USDT + USDC" : "USDT (USDC auto-enables when canonical ATA initializes)"}<br/>
-      Direct Solana Pay Assets: SOL, USDT, USDC
+      Active x402 Assets: ${usdcAtaInitialized ? "USDT + USDC" : "USDT (USDC stays disabled on x402 until canonical ATA initializes)"}<br/>
+      Direct Solana Pay Assets: SOL, USDT, USDC<br/>
+      USDC Note: ${USDC_ATA_RENT_DISCLOSURE}
     </div>
   </main>
 </body>
@@ -457,15 +662,16 @@ curl -s -H "X-API-Key: sf_live_..." ${origin}/v1/audit/mint/2b1kV6DkPAnxd5ixfnxC
 export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
   const activeX402Assets = usdcAtaInitialized
     ? "USDT, USDC"
-    : "USDT (USDC auto-enables when canonical ATA initializes)";
+    : "USDT (USDC stays disabled on x402 until canonical ATA initializes)";
   const packLines = Object.values(CREDIT_PACKS).map(
-    (p) => `- ${p.id} ($${p.usd.toFixed(2)} USD): ${p.calls} calls${p.ttlDays ? ` / ${p.ttlDays}d` : ""} — ${p.name}`
+    (p) =>
+      `- ${p.id} ($${p.usd.toFixed(2)} USD): ${p.calls} calls${p.includesFixturePack ? " + 12-case fixture pack" : ""}${p.ttlDays ? ` / ${p.ttlDays}d` : ""} — ${p.name}`
   );
 
   return [
     `# ${config.serviceName} (v${config.serviceVersion})`,
     "",
-    "> Deterministic Solana SPL & Token-2022 security forensics API and Remote MCP Server. Audits mint/freeze authorities, dangerous Token-2022 extensions (PermanentDelegate, TransferHook, TransferFeeConfig, DefaultAccountState, MintCloseAuthority, Pausable, NonTransferable), top-20 holder concentration, and wallet exposure.",
+    "> Deterministic Solana Payment Receipt & Reconciliation Kit + SPL & Token-2022 security forensics API and Remote MCP Server (7 tools). Verify finalized SOL/SPL payment receipts fail-closed, download the $2 12-case JSONL fixture pack & runnable Node.js verifier, or audit Token-2022 rug-pull extensions.",
     "",
     "## Discovery",
     `- Homepage: ${origin}/`,
@@ -478,16 +684,22 @@ export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitializ
     "- Source Repository: https://github.com/Drax3041-tech/solana-forensics-mcp",
     "- Official MCP Registry: io.github.Drax3041-tech/solana-forensics-mcp",
     "",
-    "## Free Preview Endpoint (20/day/IP, no auth)",
-    `- GET ${origin}/v1/preview/mint/{mint} — Basic SPL & Token-2022 authorities, extensions, and preview risk score (example: ${origin}/v1/preview/mint/${config.defaultPreviewMint})`,
+    "## Free Endpoints (No Auth)",
+    `- GET ${origin}/v1/payment-receipts/sample — Free normalized Solana payment receipt JSON example, JSON Schema, and copyable Node.js reconciliation snippet`,
+    `- GET ${origin}/v1/preview/mint/{mint} — Free basic SPL & Token-2022 authorities, extensions, and preview risk score (20/day/IP; example: ${origin}/v1/preview/mint/${config.defaultPreviewMint})`,
     "",
     "## Paid REST Endpoints",
+    `- GET ${origin}/v1/payment-receipts/check?signature={sig}&recipient={pubkey}&mint={mint}&amount_atomic={int}&reference={ref} ($${PRICING.receiptCheck.usd.toFixed(2)}) — Finalized Solana payment receipt verification & reconciliation (distinguishes verified, mismatch, failed_on_chain, not_found_or_unfinalized, and HTTP 503 rpc_unavailable)`,
+    `- GET ${origin}/v1/payment-receipts/fixtures?version=1 ($${PRICING.receiptFixtures.usd.toFixed(2)} Pack) — 12-case deterministic JSONL fixture pack + SHA-256 manifest + runnable Node.js local verifier harness`,
     `- GET ${origin}/v1/audit/mint/{mint} ($${PRICING.auditMint.usd.toFixed(2)}) — Deep mint forensics + top-20 concentration + recent activity + 0-100 risk score`,
     `- GET ${origin}/v1/audit/wallet/{address} ($${PRICING.auditWallet.usd.toFixed(2)}) — Wallet SOL, SPL & Token-2022 exposure, frozen & dust flags`,
     `- POST ${origin}/v1/audit/batch ($${PRICING.auditBatch.usd.toFixed(2)}) — Batch deep audit for up to 10 mints in one call`,
     "",
-    "## Remote MCP Tools (POST /mcp)",
+    "## Remote MCP Tools (POST /mcp — 7 Tools)",
+    "- payment_receipt_sample (FREE)",
     "- preview_solana_mint (FREE, 20/day/IP)",
+    `- check_solana_payment_receipt ($${PRICING.receiptCheck.usd.toFixed(2)})`,
+    `- get_payment_fixture_pack ($${PRICING.receiptFixtures.usd.toFixed(2)} Pack / included with redeemed receipt_kit key)`,
     `- audit_solana_mint ($${PRICING.auditMint.usd.toFixed(2)})`,
     `- audit_solana_wallet ($${PRICING.auditWallet.usd.toFixed(2)})`,
     `- batch_audit_solana_mints ($${PRICING.auditBatch.usd.toFixed(2)})`,
@@ -498,6 +710,7 @@ export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitializ
     `- Rail 1 (x402 v2): Facilitator ${facilitatorInfo.url} (feePayer ${facilitatorInfo.feePayer}); active x402 assets: ${activeX402Assets}. Send PAYMENT-SIGNATURE header or MCP _meta["x402/payment"].`,
     `- Rail 2 (Direct Solana Tx Proof): Send SOL, USDT (${config.usdtMint}), or USDC (${config.usdcMint}) directly to ${config.settlementWallet} and pass X-Solana-Tx: <signature>.`,
     `- Rail 3 (Prepaid API Key Packs): Redeem any confirmed SOL, USDT, or USDC tx at POST ${origin}/v1/keys/redeem and pass X-API-Key: <key>.`,
+    `- USDC ATA Disclosure: ${USDC_ATA_RENT_DISCLOSURE}`,
     ...packLines,
     "",
   ].join("\n");

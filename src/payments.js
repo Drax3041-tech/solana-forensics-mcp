@@ -321,7 +321,7 @@ export function buildX402PaymentRequired({
       description,
       mimeType: "application/json",
       serviceName: config.serviceName,
-      tags: ["solana", "token-2022", "security", "forensics", "rug-check", "mcp"],
+      tags: ["solana", "token-2022", "security", "forensics", "payment-receipts", "reconciliation", "mcp"],
     },
     accepts,
     extensions: {
@@ -600,7 +600,8 @@ export async function redeemApiKeyFromTx({ txSignature, packId = null, env = {},
 
   let requestedPack = null;
   if (packId !== null && packId !== undefined && String(packId).trim() !== "") {
-    requestedPack = CREDIT_PACKS[String(packId).trim()] || null;
+    const normalizedPack = String(packId).trim() === "starter_2" ? "receipt_kit" : String(packId).trim();
+    requestedPack = CREDIT_PACKS[normalizedPack] || null;
     if (!requestedPack) {
       return {
         ok: false,
@@ -611,7 +612,7 @@ export async function redeemApiKeyFromTx({ txSignature, packId = null, env = {},
     }
   }
 
-  const requiredUsd = requestedPack ? requestedPack.usd : CREDIT_PACKS.starter.usd;
+  const requiredUsd = requestedPack ? requestedPack.usd : CREDIT_PACKS.receipt_kit.usd;
   const verification = await verifyDirectSolanaTx({
     txSignature,
     requiredUsd,
@@ -633,7 +634,7 @@ export async function redeemApiKeyFromTx({ txSignature, packId = null, env = {},
     } else if (usd >= CREDIT_PACKS.builder.usd * tol) {
       grantedPack = CREDIT_PACKS.builder;
     } else {
-      grantedPack = CREDIT_PACKS.starter;
+      grantedPack = CREDIT_PACKS.receipt_kit;
     }
   }
 
@@ -649,6 +650,7 @@ export async function redeemApiKeyFromTx({ txSignature, packId = null, env = {},
     packName: grantedPack.name,
     callsTotal: grantedPack.calls,
     callsRemaining: grantedPack.calls,
+    includesFixturePack: Boolean(grantedPack.includesFixturePack),
     createdAt: new Date(nowMs).toISOString(),
     expiresAt,
     txSignature: verification.txSignature,
@@ -672,6 +674,7 @@ export async function redeemApiKeyFromTx({ txSignature, packId = null, env = {},
       usd: grantedPack.usd,
       callsTotal: grantedPack.calls,
       callsRemaining: grantedPack.calls,
+      includesFixturePack: Boolean(grantedPack.includesFixturePack),
       expiresAt,
     },
     verification: {
@@ -682,11 +685,12 @@ export async function redeemApiKeyFromTx({ txSignature, packId = null, env = {},
     usage: {
       httpHeader: "X-API-Key: <apiKey> or Authorization: Bearer <apiKey>",
       mcpHeader: "Pass X-API-Key or Authorization: Bearer on POST /mcp",
+      fixturePackEndpoint: "/v1/payment-receipts/fixtures?version=1",
     },
   };
 }
 
-export async function authenticateApiKey(rawKey, costCalls = 1, env = {}) {
+export async function authenticateApiKey(rawKey, costCalls = 1, env = {}, options = {}) {
   const key = typeof rawKey === "string" ? rawKey.trim() : "";
   if (!key || !key.startsWith("sf_live_")) {
     return {
@@ -749,18 +753,25 @@ export async function authenticateApiKey(rawKey, costCalls = 1, env = {}) {
     };
   }
 
-  if (Number(record.callsRemaining || 0) < costCalls) {
+  const grantedFixtureEntitlement =
+    Boolean(options.fixturePackAccess) && Boolean(record.includesFixturePack);
+  const effectiveCost = grantedFixtureEntitlement ? 0 : costCalls;
+
+  if (Number(record.callsRemaining || 0) < effectiveCost) {
     return {
       ok: false,
       status: 402,
       code: "API_KEY_EXHAUSTED",
-      error: `Insufficient API credits remaining (${record.callsRemaining || 0} < ${costCalls})`,
+      error: `Insufficient API credits remaining (${record.callsRemaining || 0} < ${effectiveCost})`,
     };
   }
 
   const updated = {
     ...record,
-    callsRemaining: Number(record.callsRemaining) - costCalls,
+    callsRemaining: Number(record.callsRemaining || 0) - effectiveCost,
+    ...(grantedFixtureEntitlement
+      ? { fixturePackDownloads: Number(record.fixturePackDownloads || 0) + 1 }
+      : {}),
     lastUsedAt: new Date().toISOString(),
   };
 
@@ -777,6 +788,7 @@ export async function authenticateApiKey(rawKey, costCalls = 1, env = {}) {
     ok: true,
     packId: updated.packId,
     callsRemaining: updated.callsRemaining,
+    includesFixturePack: Boolean(updated.includesFixturePack),
     expiresAt: updated.expiresAt,
   };
 }
@@ -978,7 +990,9 @@ export async function authorizePaidRequest({
 
   // 1. API Key (Credit Pack)
   if (apiKey) {
-    const res = await authenticateApiKey(apiKey, pricing.apiKeyCalls, env);
+    const res = await authenticateApiKey(apiKey, pricing.apiKeyCalls, env, {
+      fixturePackAccess: Boolean(pricing.fixturePackAccess),
+    });
     if (res.ok) {
       return {
         authorized: true,
@@ -986,6 +1000,7 @@ export async function authorizePaidRequest({
         meta: {
           packId: res.packId,
           callsRemaining: res.callsRemaining,
+          includesFixturePack: res.includesFixturePack,
           expiresAt: res.expiresAt,
         },
         responseHeaders: {

@@ -1,6 +1,12 @@
 import { getConfig, PRICING } from "./config.js";
 import { authorizePaidRequest, checkFreePreviewRateLimit } from "./payments.js";
 import {
+  buildPaymentFixturePack,
+  buildPaymentReceiptSample,
+  checkPaymentReceipt,
+  validateReceiptCheckParams,
+} from "./receipts.js";
+import {
   auditMint,
   auditWallet,
   batchAuditMints,
@@ -111,6 +117,89 @@ export const MCP_TOOLS = [
       rails: ["x402-v2-solana", "solana-tx-proof", "api-key"],
     },
   },
+  {
+    name: "payment_receipt_sample",
+    description:
+      "FREE: Returns a normalized Solana payment receipt JSON example, explicit JSON Schema for reconciled receipts, a copyable fail-closed Node.js reconciliation snippet, and metadata for the $2 Payment Receipt & Reconciliation Kit.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "check_solana_payment_receipt",
+    description:
+      "PAID ($0.02 via x402 Solana USDT, X-API-Key, or X-Solana-Tx): Verifies a finalized Solana transaction against expected recipient, asset/mint (SOL or SPL), optional atomic amount, and optional reference key. Distinguishes verified, mismatch, failed_on_chain, not_found_or_unfinalized, and rpc_unavailable; sets attestation_grade=true ONLY when verified with a confirmed reference key.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        signature: {
+          type: "string",
+          description: "Solana base58 transaction signature to verify at finalized commitment",
+        },
+        recipient: {
+          type: "string",
+          description: "Expected recipient Solana base58 wallet address",
+        },
+        mint: {
+          type: "string",
+          description: "Optional SPL token mint address (omit or pass 'SOL' for native SOL)",
+        },
+        amount_atomic: {
+          oneOf: [{ type: "string" }, { type: "integer", minimum: 1 }],
+          description: "Optional minimum expected amount in atomic units (e.g. '2000000' for 2.00 USDT)",
+        },
+        reference: {
+          type: "string",
+          description: "Optional base58 Solana reference pubkey required in accountKeys for attestation-grade verification",
+        },
+      },
+      required: ["signature", "recipient"],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    "x-payment-info": {
+      priceUsd: PRICING.receiptCheck.usd,
+      atomicStable: PRICING.receiptCheck.atomicStable,
+      rails: ["x402-v2-solana", "solana-tx-proof", "api-key"],
+    },
+  },
+  {
+    name: "get_payment_fixture_pack",
+    description:
+      "PAID ($2.00 Pack via x402 Solana USDT, X-Solana-Tx, or redeemed $2 receipt_kit X-API-Key): Returns the deterministic 12-case Solana payment receipt & reconciliation JSONL fixture pack, SHA-256 manifest, and self-contained runnable Node.js local verifier harness.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        version: {
+          type: "string",
+          enum: ["1"],
+          description: "Fixture pack version (default '1')",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    "x-payment-info": {
+      priceUsd: PRICING.receiptFixtures.usd,
+      atomicStable: PRICING.receiptFixtures.atomicStable,
+      rails: ["x402-v2-solana", "solana-tx-proof", "api-key"],
+    },
+  },
 ];
 
 function rpcResult(id, result) {
@@ -217,7 +306,7 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
           version: config.serviceVersion,
         },
         instructions:
-          "Use preview_solana_mint (free) for fast authority & Token-2022 extension checks. Paid tools (audit_solana_mint, audit_solana_wallet, batch_audit_solana_mints) accept x402 v2 _meta['x402/payment'], X-API-Key, Authorization: Bearer, or X-Solana-Tx headers.",
+          "Use preview_solana_mint and payment_receipt_sample (free) to inspect Token-2022 extensions or the normalized Solana payment receipt schema. Paid tools (audit_solana_mint, audit_solana_wallet, batch_audit_solana_mints, check_solana_payment_receipt, get_payment_fixture_pack) accept x402 v2 _meta['x402/payment'], X-API-Key, Authorization: Bearer, or X-Solana-Tx headers.",
       }),
     };
   }
@@ -464,6 +553,142 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
         ),
       };
     }
+  }
+
+  if (toolName === "payment_receipt_sample") {
+    const sample = buildPaymentReceiptSample(origin, env);
+    return {
+      status: 200,
+      headers: {},
+      body: rpcResult(id, toolSuccessResult(sample)),
+    };
+  }
+
+  if (toolName === "check_solana_payment_receipt") {
+    let validated;
+    try {
+      validated = validateReceiptCheckParams(args);
+    } catch (err) {
+      return {
+        status: 200,
+        headers: {},
+        body: rpcResult(
+          id,
+          toolErrorResult({
+            error: err?.message || String(err),
+            code: err instanceof ForensicsError ? err.code : "INVALID_RECEIPT_PARAMS",
+          })
+        ),
+      };
+    }
+
+    const qs = new URLSearchParams({
+      signature: validated.signature,
+      recipient: validated.recipient,
+    });
+    if (validated.mint) qs.set("mint", validated.mint);
+    if (validated.amount_atomic) qs.set("amount_atomic", validated.amount_atomic);
+    if (validated.reference) qs.set("reference", validated.reference);
+
+    const auth = await authorizePaidRequest({
+      request,
+      mcpPaymentPayload,
+      pricing: PRICING.receiptCheck,
+      resourceUrl: `${origin}/v1/payment-receipts/check?${qs.toString()}`,
+      method: "GET",
+      inputSchema: {
+        queryParams: {
+          signature: validated.signature,
+          recipient: validated.recipient,
+          ...(validated.mint ? { mint: validated.mint } : {}),
+          ...(validated.amount_atomic ? { amount_atomic: validated.amount_atomic } : {}),
+          ...(validated.reference ? { reference: validated.reference } : {}),
+        },
+      },
+      outputExample: {
+        status: "verified",
+        attestation_grade: true,
+        commitment: "finalized",
+        mismatch_reasons: [],
+      },
+      env,
+      fetchImpl,
+    });
+
+    if (!auth.authorized) {
+      const challengePayload = auth.paymentRequired || auth.errorBody;
+      return {
+        status: 200,
+        headers: auth.paymentRequiredHeader ? { "PAYMENT-REQUIRED": auth.paymentRequiredHeader } : {},
+        body: rpcResult(id, toolErrorResult(challengePayload)),
+      };
+    }
+
+    const result = await checkPaymentReceipt(validated, { env, fetchImpl });
+    const extraMeta = auth.rail === "x402" ? { "x402/payment-response": auth.settlementResponse } : null;
+    if (result.httpStatus === 503) {
+      return {
+        status: 200,
+        headers: auth.responseHeaders || {},
+        body: rpcResult(id, toolErrorResult(result.receipt)),
+      };
+    }
+    return {
+      status: 200,
+      headers: auth.responseHeaders || {},
+      body: rpcResult(id, toolSuccessResult(result.receipt, extraMeta)),
+    };
+  }
+
+  if (toolName === "get_payment_fixture_pack") {
+    const version = args.version !== undefined && args.version !== null ? String(args.version).trim() : "1";
+    if (version !== "1") {
+      return {
+        status: 200,
+        headers: {},
+        body: rpcResult(
+          id,
+          toolErrorResult({
+            error: `Unsupported fixture pack version '${version}'. Supported versions: 1`,
+            code: "UNSUPPORTED_FIXTURE_VERSION",
+          })
+        ),
+      };
+    }
+
+    const auth = await authorizePaidRequest({
+      request,
+      mcpPaymentPayload,
+      pricing: PRICING.receiptFixtures,
+      resourceUrl: `${origin}/v1/payment-receipts/fixtures?version=${encodeURIComponent(version)}`,
+      method: "GET",
+      inputSchema: { queryParams: { version } },
+      outputExample: {
+        mode: "payment_fixture_pack",
+        pack_id: "solana-payment-receipt-fixtures-v1",
+        version: "1",
+        case_count: 12,
+      },
+      env,
+      fetchImpl,
+    });
+
+    if (!auth.authorized) {
+      const challengePayload = auth.errorBody || auth.paymentRequired;
+      return {
+        status: 200,
+        headers: auth.paymentRequiredHeader ? { "PAYMENT-REQUIRED": auth.paymentRequiredHeader } : {},
+        body: rpcResult(id, toolErrorResult(challengePayload)),
+      };
+    }
+
+    const pack = await buildPaymentFixturePack(version, env);
+    const extraMeta = auth.rail === "x402" ? { "x402/payment-response": auth.settlementResponse } : null;
+    return {
+      status: 200,
+      headers: auth.responseHeaders || {},
+      body: rpcResult(id, toolSuccessResult(pack, extraMeta)),
+    };
   }
 
   return {
