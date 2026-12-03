@@ -47,6 +47,25 @@ function randomHex(byteLength = 16) {
 
 export async function checkUsdcAtaInitialized(env = {}, fetchImpl = fetch) {
   const config = getConfig(env);
+  if (config.usdcAtaInitializedMode === "true") {
+    return {
+      initialized: true,
+      cached: false,
+      source: "env_override",
+      checkedAt: new Date().toISOString(),
+      usdcAta: config.usdcAta,
+    };
+  }
+  if (config.usdcAtaInitializedMode === "false") {
+    return {
+      initialized: false,
+      cached: false,
+      source: "env_override",
+      checkedAt: new Date().toISOString(),
+      usdcAta: config.usdcAta,
+    };
+  }
+
   const kv = env.FORENSICS_RPC_CACHE_KV;
   const cacheKey = `ata:usdc:${config.usdcAta}`;
 
@@ -94,8 +113,9 @@ export async function checkUsdcAtaInitialized(env = {}, fetchImpl = fetch) {
 
   if (kv && typeof kv.put === "function") {
     try {
+      const ttl = initialized ? 86_400 : Math.max(60, config.usdcAtaCacheTtlSeconds);
       await kv.put(cacheKey, JSON.stringify(record), {
-        expirationTtl: Math.max(60, config.usdcAtaCacheTtlSeconds),
+        expirationTtl: ttl,
       });
     } catch {
       // Non-fatal
@@ -195,6 +215,106 @@ export async function getFacilitatorInfo(env = {}, fetchImpl = fetch) {
   };
 }
 
+export async function getSecondaryFacilitatorInfo(env = {}, fetchImpl = fetch) {
+  const config = getConfig(env);
+  const base = config.fallbackFacilitatorUrl ? config.fallbackFacilitatorUrl.replace(/\/+$/, "") : "";
+  const primaryBase = config.primaryFacilitatorUrl ? config.primaryFacilitatorUrl.replace(/\/+$/, "") : "";
+  if (!base || base === primaryBase) {
+    return {
+      configured: false,
+      name: null,
+      url: null,
+      feePayer: null,
+      cached: false,
+    };
+  }
+
+  const kv = env.FORENSICS_RPC_CACHE_KV;
+  const cacheKey = `facilitator:supported:secondary:${base}:${config.solanaNetworkCaip2}`;
+  if (kv && typeof kv.get === "function") {
+    try {
+      const raw = await kv.get(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.url && parsed.feePayer) {
+          return { ...parsed, configured: true, cached: true };
+        }
+      }
+    } catch {
+      // Ignore corrupt cache
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    let res;
+    try {
+      res = await fetchImpl(`${base}/supported`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res.ok) {
+      const body = await res.json();
+      const kinds = Array.isArray(body?.kinds) ? body.kinds : [];
+      const match = kinds.find(
+        (k) =>
+          Number(k.x402Version) === 2 &&
+          k.scheme === "exact" &&
+          k.network === config.solanaNetworkCaip2 &&
+          k.extra?.feePayer
+      );
+      if (match) {
+        const info = {
+          configured: true,
+          name: base.includes("dexter.cash") ? "dexter" : "secondary",
+          url: base,
+          feePayer: match.extra.feePayer,
+          recentBlockhash: match.extra.recentBlockhash || null,
+          checkedAt: new Date().toISOString(),
+        };
+        if (kv && typeof kv.put === "function") {
+          try {
+            await kv.put(cacheKey, JSON.stringify(info), {
+              expirationTtl: Math.max(60, config.facilitatorCacheTtlSeconds),
+            });
+          } catch {
+            // Non-fatal
+          }
+        }
+        return { ...info, cached: false };
+      }
+    }
+  } catch {
+    // Fall through to static Dexter fallback when configured for Dexter
+  }
+
+  if (base.includes("dexter.cash")) {
+    return {
+      configured: true,
+      name: "dexter",
+      url: base,
+      feePayer: DEFAULTS.fallbackDexterFeePayer,
+      recentBlockhash: null,
+      checkedAt: new Date().toISOString(),
+      cached: false,
+      fallback: true,
+    };
+  }
+
+  return {
+    configured: false,
+    name: null,
+    url: base,
+    feePayer: null,
+    cached: false,
+  };
+}
+
 export async function getSolPriceUsd(env = {}, fetchImpl = fetch) {
   const config = getConfig(env);
   const kv = env.FORENSICS_RPC_CACHE_KV;
@@ -281,37 +401,46 @@ export function buildX402PaymentRequired({
   inputSchema = {},
   outputExample = {},
   feePayer,
+  secondaryFeePayer = null,
   usdcAtaInitialized = false,
   env = {},
 }) {
   const config = getConfig(env);
-  const accepts = [
-    {
-      scheme: "exact",
-      network: config.solanaNetworkCaip2,
-      amount: String(amountAtomic),
-      asset: config.usdtMint,
-      payTo: config.settlementWallet,
-      maxTimeoutSeconds: 60,
-      extra: {
-        feePayer,
-      },
+  const usdcOption = {
+    scheme: "exact",
+    network: config.solanaNetworkCaip2,
+    amount: String(amountAtomic),
+    asset: config.usdcMint,
+    payTo: config.settlementWallet,
+    maxTimeoutSeconds: 60,
+    extra: {
+      feePayer,
     },
-  ];
+  };
+  const usdcSecondaryOption =
+    usdcAtaInitialized && secondaryFeePayer && secondaryFeePayer !== feePayer
+      ? {
+          ...usdcOption,
+          extra: {
+            feePayer: secondaryFeePayer,
+          },
+        }
+      : null;
+  const usdtOption = {
+    scheme: "exact",
+    network: config.solanaNetworkCaip2,
+    amount: String(amountAtomic),
+    asset: config.usdtMint,
+    payTo: config.settlementWallet,
+    maxTimeoutSeconds: 60,
+    extra: {
+      feePayer,
+    },
+  };
 
-  if (usdcAtaInitialized) {
-    accepts.push({
-      scheme: "exact",
-      network: config.solanaNetworkCaip2,
-      amount: String(amountAtomic),
-      asset: config.usdcMint,
-      payTo: config.settlementWallet,
-      maxTimeoutSeconds: 60,
-      extra: {
-        feePayer,
-      },
-    });
-  }
+  const accepts = usdcAtaInitialized
+    ? [usdcOption, ...(usdcSecondaryOption ? [usdcSecondaryOption] : []), usdtOption]
+    : [usdtOption];
 
   return {
     x402Version: 2,
@@ -793,8 +922,11 @@ export async function authenticateApiKey(rawKey, costCalls = 1, env = {}, option
   };
 }
 
-function resolveFacilitatorUrlForRequirement(requirement, config, facilitatorInfo) {
+function resolveFacilitatorUrlForRequirement(requirement, config, facilitatorInfo, secondaryFacilitatorInfo = null) {
   const feePayer = requirement?.extra?.feePayer;
+  if (feePayer && secondaryFacilitatorInfo?.feePayer === feePayer && secondaryFacilitatorInfo?.url) {
+    return secondaryFacilitatorInfo.url.replace(/\/+$/, "");
+  }
   if (feePayer && facilitatorInfo?.feePayer === feePayer && facilitatorInfo?.url) {
     return facilitatorInfo.url.replace(/\/+$/, "");
   }
@@ -808,6 +940,7 @@ export async function verifyAndSettleX402({
   paymentInput,
   paymentRequired,
   facilitatorInfo,
+  secondaryFacilitatorInfo = null,
   env = {},
   fetchImpl = fetch,
 }) {
@@ -830,7 +963,8 @@ export async function verifyAndSettleX402({
       req.scheme === (submittedAccepted.scheme || "exact") &&
       req.network === (submittedAccepted.network || config.solanaNetworkCaip2) &&
       (!submittedAccepted.asset || req.asset === submittedAccepted.asset) &&
-      (!submittedAccepted.payTo || req.payTo === submittedAccepted.payTo)
+      (!submittedAccepted.payTo || req.payTo === submittedAccepted.payTo) &&
+      (!submittedAccepted.extra?.feePayer || req.extra?.feePayer === submittedAccepted.extra.feePayer)
   );
 
   if (!matchedReq) {
@@ -856,7 +990,12 @@ export async function verifyAndSettleX402({
     }
   }
 
-  const facilitatorUrl = resolveFacilitatorUrlForRequirement(matchedReq, config, facilitatorInfo);
+  const facilitatorUrl = resolveFacilitatorUrlForRequirement(
+    matchedReq,
+    config,
+    facilitatorInfo,
+    secondaryFacilitatorInfo
+  );
   const body = JSON.stringify({
     x402Version: 2,
     paymentPayload,
@@ -1045,9 +1184,10 @@ export async function authorizePaidRequest({
     };
   }
 
-  // Build dynamic x402 v2 requirements (PayAI feePayer + dynamic USDC ATA gate)
-  const [facilitatorInfo, usdcAtaStatus] = await Promise.all([
+  // Build dynamic x402 v2 requirements (PayAI + Dexter feePayers + dynamic USDC ATA gate)
+  const [facilitatorInfo, secondaryFacilitatorInfo, usdcAtaStatus] = await Promise.all([
     getFacilitatorInfo(env, fetchImpl),
+    getSecondaryFacilitatorInfo(env, fetchImpl),
     checkUsdcAtaInitialized(env, fetchImpl),
   ]);
 
@@ -1059,6 +1199,7 @@ export async function authorizePaidRequest({
     inputSchema,
     outputExample,
     feePayer: facilitatorInfo.feePayer,
+    secondaryFeePayer: secondaryFacilitatorInfo?.feePayer || null,
     usdcAtaInitialized: usdcAtaStatus.initialized,
     env,
   });
@@ -1070,6 +1211,7 @@ export async function authorizePaidRequest({
       paymentInput: x402Input,
       paymentRequired,
       facilitatorInfo,
+      secondaryFacilitatorInfo,
       env,
       fetchImpl,
     });
@@ -1108,6 +1250,7 @@ export async function authorizePaidRequest({
     paymentRequired,
     paymentRequiredHeader: encodeBase64Json(paymentRequired),
     facilitatorInfo,
+    secondaryFacilitatorInfo,
     usdcAtaInitialized: usdcAtaStatus.initialized,
     errorBody: {
       ...paymentRequired,

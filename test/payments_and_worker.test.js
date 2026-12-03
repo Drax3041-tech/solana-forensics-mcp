@@ -278,7 +278,7 @@ test("402 x402 v2 challenge dynamically gates USDC when ATA is uninitialized vs 
   assert.equal(decoded1.accepts[0].extra.feePayer, DEFAULTS.fallbackPayAiFeePayer);
   assert.ok(decoded1.extensions.bazaar.info.input);
 
-  // Case 2: USDC ATA initialized -> BOTH USDT and USDC in accepts[]
+  // Case 2: USDC ATA initialized -> USDC (PayAI), USDC (Dexter), and USDT (PayAI) in accepts[]
   const env2 = makeEnv();
   const res2 = await handleRequest(
     new Request(`https://solana-forensics-mcp.example.workers.dev/v1/audit/mint/${PYUSD_MINT}`),
@@ -288,11 +288,73 @@ test("402 x402 v2 challenge dynamically gates USDC when ATA is uninitialized vs 
   );
   assert.equal(res2.status, 402);
   const decoded2 = decodeBase64Json(res2.headers.get("PAYMENT-REQUIRED"));
-  assert.equal(decoded2.accepts.length, 2);
+  assert.equal(decoded2.accepts.length, 3);
   assert.deepEqual(
     decoded2.accepts.map((a) => a.asset),
-    [USDT_MINT, USDC_MINT]
+    [USDC_MINT, USDC_MINT, USDT_MINT]
   );
+  assert.equal(decoded2.accepts[0].extra.feePayer, DEFAULTS.fallbackPayAiFeePayer);
+  assert.equal(decoded2.accepts[1].extra.feePayer, DEFAULTS.fallbackDexterFeePayer);
+  assert.equal(decoded2.accepts[2].extra.feePayer, DEFAULTS.fallbackPayAiFeePayer);
+});
+
+test("x402 v2 routes Dexter feePayer USDC payload exclusively to x402.dexter.cash/verify and /settle", async () => {
+  const env = makeEnv();
+  env.USDC_ATA_INITIALIZED = "true";
+  const calls = [];
+  const multiFetch = async (url, init = {}) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.includes("x402.dexter.cash/supported")) {
+      return new Response(
+        JSON.stringify({
+          kinds: [{ x402Version: 2, scheme: "exact", network: DEFAULTS.solanaNetworkCaip2, extra: { feePayer: DEFAULTS.fallbackDexterFeePayer } }],
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.includes("x402.dexter.cash/verify")) {
+      return new Response(JSON.stringify({ isValid: true, payer: "BuyerWallet111111111111111111111111111111111" }), { status: 200 });
+    }
+    if (u.includes("x402.dexter.cash/settle")) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          transaction: "8".repeat(88),
+          network: DEFAULTS.solanaNetworkCaip2,
+          payer: "BuyerWallet111111111111111111111111111111111",
+        }),
+        { status: 200 }
+      );
+    }
+    return createMockFetch({ usdcAtaInitialized: true })(url, init);
+  };
+
+  const dexterPayload = encodeBase64Json({
+    x402Version: 2,
+    accepted: {
+      scheme: "exact",
+      network: DEFAULTS.solanaNetworkCaip2,
+      asset: USDC_MINT,
+      payTo: WALLET,
+      extra: { feePayer: DEFAULTS.fallbackDexterFeePayer },
+    },
+    payload: { transaction: "dexter_signed_usdc_tx" },
+  });
+  const res = await handleRequest(
+    new Request(`https://solana-forensics-mcp.example.workers.dev/v1/audit/mint/${PYUSD_MINT}`, {
+      headers: { "PAYMENT-SIGNATURE": dexterPayload },
+    }),
+    env,
+    null,
+    multiFetch
+  );
+  assert.equal(res.status, 200);
+  const payResp = decodeBase64Json(res.headers.get("PAYMENT-RESPONSE"));
+  assert.equal(payResp.asset, USDC_MINT);
+  assert.ok(calls.includes("https://x402.dexter.cash/verify"));
+  assert.ok(calls.includes("https://x402.dexter.cash/settle"));
+  assert.equal(calls.includes("https://facilitator.payai.network/verify"), false);
 });
 
 test("x402 v2 PAYMENT-SIGNATURE verifies, settles, sets PAYMENT-RESPONSE, and rejects replay & unapproved asset", async () => {
@@ -502,6 +564,7 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
   const openapi = await (await handleRequest(new Request(`${origin}/openapi.json`), env, null, mockFetch)).json();
   assert.equal(openapi.openapi, "3.1.0");
   assert.equal(openapi.servers[0].url, origin);
+  assert.ok(typeof openapi.info["x-guidance"] === "string" && openapi.info["x-guidance"].includes("PayAI or Dexter"));
   assert.ok(openapi.paths["/llms.txt"]);
   assert.ok(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"]);
 

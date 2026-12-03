@@ -37,10 +37,12 @@ function buildAcceptedAssets(config, usdcAtaInitialized) {
   ];
 }
 
-export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
+export function buildOpenApiSpec(origin, { config, facilitatorInfo, secondaryFacilitatorInfo = null, usdcAtaInitialized }) {
   const activeX402Assets = usdcAtaInitialized
-    ? [config.usdtMint, config.usdcMint]
+    ? [config.usdcMint, config.usdtMint]
     : [config.usdtMint];
+  const secondaryFeePayer = secondaryFacilitatorInfo?.feePayer || null;
+  const hasDistinctSecondary = Boolean(secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url);
 
   const xPaymentInfo = (pricing) => ({
     protocol: "x402",
@@ -52,7 +54,10 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
     payTo: config.settlementWallet,
     assets: activeX402Assets,
     facilitator: facilitatorInfo.url,
+    ...(hasDistinctSecondary ? { fallbackFacilitator: secondaryFacilitatorInfo.url } : {}),
+    facilitators: [facilitatorInfo.url, ...(hasDistinctSecondary ? [secondaryFacilitatorInfo.url] : [])].filter(Boolean),
     feePayer: facilitatorInfo.feePayer,
+    ...(hasDistinctSecondary ? { feePayers: [facilitatorInfo.feePayer, secondaryFeePayer] } : {}),
     alternativeAuth: ["X-API-Key", "Authorization: Bearer", "X-Solana-Tx"],
   });
 
@@ -63,6 +68,8 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
       version: config.serviceVersion,
       description:
         "Deterministic Solana SPL & Token-2022 security forensics + Solana Payment Receipt & Reconciliation Kit API and Remote MCP Server. Audits mint/freeze authorities, dangerous Token-2022 extensions, top-20 holder concentration, wallet exposure, and finalized Solana payment receipts with a $2 12-case reconciliation fixture pack.",
+      "x-guidance":
+        "Free unauthenticated endpoints: GET /v1/payment-receipts/sample (normalized receipt schema + Node.js snippet) and GET /v1/preview/mint/{mint} (20/day/IP Token-2022 & SPL authority check). Paid endpoints use x402 v2 PAYMENT-SIGNATURE (Solana Mainnet USDC or USDT via PayAI or Dexter), X-Solana-Tx (SOL/USDT/USDC), or X-API-Key (redeemed via POST /v1/keys/redeem). Paid routes: GET /v1/payment-receipts/check ($0.02), GET /v1/audit/mint/{mint} ($0.02), GET /v1/audit/wallet/{address} ($0.02), POST /v1/audit/batch ($0.05), GET /v1/payment-receipts/fixtures?version=1 ($2.00 12-case JSONL pack + verifier).",
     },
     servers: [{ url: origin }],
     paths: {
@@ -191,7 +198,7 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
           responses: {
             200: { description: "12-case JSONL fixture pack, SHA-256 manifest, and Node.js local verifier harness" },
             400: { description: "Unsupported fixture pack version" },
-            402: { description: "Payment Required ($2.00 x402 USDT, X-Solana-Tx, or redeemed $2 receipt_kit X-API-Key)" },
+            402: { description: "Payment Required ($2.00 x402 USDC/USDT, X-Solana-Tx, or redeemed $2 receipt_kit X-API-Key)" },
           },
         },
       },
@@ -305,7 +312,9 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, usdcAtaIniti
   };
 }
 
-export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
+export function buildMcpServerCard(origin, { config, facilitatorInfo, secondaryFacilitatorInfo = null, usdcAtaInitialized }) {
+  const secondaryFeePayer = secondaryFacilitatorInfo?.feePayer || null;
+  const hasDistinctSecondary = Boolean(secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url);
   return {
     schemaVersion: "1.0",
     name: "solana-forensics-mcp",
@@ -331,7 +340,9 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaIni
       network: config.solanaNetworkCaip2,
       settlementWallet: config.settlementWallet,
       facilitator: facilitatorInfo.url,
+      ...(hasDistinctSecondary ? { fallbackFacilitator: secondaryFacilitatorInfo.url } : {}),
       feePayer: facilitatorInfo.feePayer,
+      ...(hasDistinctSecondary ? { secondaryFeePayer } : {}),
       usdcAtaInitialized: Boolean(usdcAtaInitialized),
       usdcAtaDisclosure: USDC_ATA_RENT_DISCLOSURE,
       assets: buildAcceptedAssets(config, usdcAtaInitialized),
@@ -346,8 +357,10 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, usdcAtaIni
   };
 }
 
-export function buildX402Discovery(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
-  const activeAssets = usdcAtaInitialized ? [config.usdtMint, config.usdcMint] : [config.usdtMint];
+export function buildX402Discovery(origin, { config, facilitatorInfo, secondaryFacilitatorInfo = null, usdcAtaInitialized }) {
+  const activeAssets = usdcAtaInitialized ? [config.usdcMint, config.usdtMint] : [config.usdtMint];
+  const secondaryFeePayer = secondaryFacilitatorInfo?.feePayer || null;
+  const hasDistinctSecondary = Boolean(secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url);
   const makeBazaar = (method, input, outputExample) => ({
     bazaar: {
       info: {
@@ -372,6 +385,7 @@ export function buildX402Discovery(origin, { config, facilitatorInfo, usdcAtaIni
       name: facilitatorInfo.name,
       url: facilitatorInfo.url,
       feePayer: facilitatorInfo.feePayer,
+      ...(hasDistinctSecondary ? { secondaryUrl: secondaryFacilitatorInfo.url, secondaryFeePayer } : {}),
     },
     usdcAta: config.usdcAta,
     usdcAtaInitialized: Boolean(usdcAtaInitialized),
@@ -475,8 +489,10 @@ export function buildX402Discovery(origin, { config, facilitatorInfo, usdcAtaIni
   };
 }
 
-export function renderLandingPage(origin, { config, facilitatorInfo, usdcAtaInitialized, solPriceUsd }) {
+export function renderLandingPage(origin, { config, facilitatorInfo, secondaryFacilitatorInfo = null, usdcAtaInitialized, solPriceUsd }) {
   const wallet = config.settlementWallet;
+  const secondaryFeePayer = secondaryFacilitatorInfo?.feePayer || null;
+  const hasDistinctSecondary = Boolean(secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url);
   const usdtSolanaPay = (amount, label) =>
     `solana:${wallet}?amount=${amount}&spl-token=${config.usdtMint}&label=${encodeURIComponent(`Solana Forensics MCP - ${label}`)}`;
   const usdcSolanaPay = (amount, label) =>
@@ -649,8 +665,8 @@ curl -s -H "X-API-Key: sf_live_..." "${origin}/v1/payment-receipts/fixtures?vers
     <h2>Settlement &amp; x402 Status</h2>
     <div class="card mono">
       Settlement Wallet: ${wallet}<br/>
-      x402 Facilitator: ${facilitatorInfo.url} (feePayer: ${facilitatorInfo.feePayer})<br/>
-      Active x402 Assets: ${usdcAtaInitialized ? "USDT + USDC" : "USDT (USDC stays disabled on x402 until canonical ATA initializes)"}<br/>
+      x402 Facilitator: ${facilitatorInfo.url} (feePayer: ${facilitatorInfo.feePayer})${hasDistinctSecondary ? ` + ${secondaryFacilitatorInfo.url} (feePayer: ${secondaryFeePayer})` : ""}<br/>
+      Active x402 Assets: ${usdcAtaInitialized ? "USDC + USDT" : "USDT (USDC stays disabled on x402 until canonical ATA initializes)"}<br/>
       Direct Solana Pay Assets: SOL, USDT, USDC<br/>
       USDC Note: ${USDC_ATA_RENT_DISCLOSURE}
     </div>
@@ -659,10 +675,15 @@ curl -s -H "X-API-Key: sf_live_..." "${origin}/v1/payment-receipts/fixtures?vers
 </html>`;
 }
 
-export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitialized }) {
+export function buildLlmsTxt(origin, { config, facilitatorInfo, secondaryFacilitatorInfo = null, usdcAtaInitialized }) {
   const activeX402Assets = usdcAtaInitialized
-    ? "USDT, USDC"
+    ? "USDC, USDT"
     : "USDT (USDC stays disabled on x402 until canonical ATA initializes)";
+  const secondaryFeePayer = secondaryFacilitatorInfo?.feePayer || null;
+  const hasDistinctSecondary = Boolean(secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url);
+  const facNote = hasDistinctSecondary
+    ? `Facilitators ${facilitatorInfo.url} (feePayer ${facilitatorInfo.feePayer}) & ${secondaryFacilitatorInfo.url} (feePayer ${secondaryFeePayer})`
+    : `Facilitator ${facilitatorInfo.url} (feePayer ${facilitatorInfo.feePayer})`;
   const packLines = Object.values(CREDIT_PACKS).map(
     (p) =>
       `- ${p.id} ($${p.usd.toFixed(2)} USD): ${p.calls} calls${p.includesFixturePack ? " + 12-case fixture pack" : ""}${p.ttlDays ? ` / ${p.ttlDays}d` : ""} — ${p.name}`
@@ -707,7 +728,7 @@ export function buildLlmsTxt(origin, { config, facilitatorInfo, usdcAtaInitializ
     "## Permissionless Payment Rails (Solana Mainnet-Beta)",
     `- Network: ${config.solanaNetworkCaip2}`,
     `- Settlement Wallet: ${config.settlementWallet}`,
-    `- Rail 1 (x402 v2): Facilitator ${facilitatorInfo.url} (feePayer ${facilitatorInfo.feePayer}); active x402 assets: ${activeX402Assets}. Send PAYMENT-SIGNATURE header or MCP _meta["x402/payment"].`,
+    `- Rail 1 (x402 v2): ${facNote}; active x402 assets: ${activeX402Assets}. Send PAYMENT-SIGNATURE header or MCP _meta["x402/payment"].`,
     `- Rail 2 (Direct Solana Tx Proof): Send SOL, USDT (${config.usdtMint}), or USDC (${config.usdcMint}) directly to ${config.settlementWallet} and pass X-Solana-Tx: <signature>.`,
     `- Rail 3 (Prepaid API Key Packs): Redeem any confirmed SOL, USDT, or USDC tx at POST ${origin}/v1/keys/redeem and pass X-API-Key: <key>.`,
     `- USDC ATA Disclosure: ${USDC_ATA_RENT_DISCLOSURE}`,

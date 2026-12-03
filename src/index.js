@@ -13,6 +13,7 @@ import {
   checkUsdcAtaInitialized,
   extractAuthFromRequest,
   getFacilitatorInfo,
+  getSecondaryFacilitatorInfo,
   getSolPriceUsd,
   redeemApiKeyFromTx,
 } from "./payments.js";
@@ -82,8 +83,9 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
   try {
     // 1. Landing Page
     if (method === "GET" && (pathname === "/" || pathname === "")) {
-      const [facilitatorInfo, usdcAta] = await Promise.all([
+      const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
+        getSecondaryFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
       const quote = await getSolPriceUsd(env, fetchImpl);
@@ -92,6 +94,7 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           solPriceUsd: quote.source === "fallback" ? null : quote.priceUsd,
           config,
           facilitatorInfo,
+          secondaryFacilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
         })
       );
@@ -99,16 +102,21 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
 
     // 2. Health
     if (method === "GET" && pathname === "/health") {
-      const [facilitatorInfo, usdcAta] = await Promise.all([
+      const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
+        getSecondaryFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
       const activeX402Assets = usdcAta.initialized
         ? [
-            { symbol: "USDT", mint: config.usdtMint },
             { symbol: "USDC", mint: config.usdcMint },
+            { symbol: "USDT", mint: config.usdtMint },
           ]
         : [{ symbol: "USDT", mint: config.usdtMint }];
+      const secondaryFeePayer = secondaryFacilitatorInfo?.feePayer || null;
+      const hasDistinctSecondary = Boolean(
+        secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url
+      );
 
       return jsonResponse({
         ok: true,
@@ -123,6 +131,7 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           FORENSICS_RPC_CACHE_KV: Boolean(env.FORENSICS_RPC_CACHE_KV),
         },
         usdc_ata_initialized: usdcAta.initialized,
+        usdc_ata_source: usdcAta.source || (usdcAta.cached ? "kv_cache" : "solana_rpc"),
         usdcAta: config.usdcAta,
         usdtAta: config.usdtAta,
         active_x402_assets: activeX402Assets,
@@ -130,6 +139,9 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           name: facilitatorInfo.name,
           url: facilitatorInfo.url,
           feePayer: facilitatorInfo.feePayer,
+          ...(hasDistinctSecondary
+            ? { secondaryUrl: secondaryFacilitatorInfo.url, secondaryFeePayer }
+            : {}),
           cached: facilitatorInfo.cached,
         },
       });
@@ -137,56 +149,64 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
 
     // 3. Machine Discovery Surfaces
     if (method === "GET" && pathname === "/openapi.json") {
-      const [facilitatorInfo, usdcAta] = await Promise.all([
+      const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
+        getSecondaryFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
       return jsonResponse(
         buildOpenApiSpec(origin, {
           config,
           facilitatorInfo,
+          secondaryFacilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
         })
       );
     }
 
     if (method === "GET" && pathname === "/.well-known/mcp/server-card.json") {
-      const [facilitatorInfo, usdcAta] = await Promise.all([
+      const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
+        getSecondaryFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
       return jsonResponse(
         buildMcpServerCard(origin, {
           config,
           facilitatorInfo,
+          secondaryFacilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
         })
       );
     }
 
     if (method === "GET" && pathname === "/.well-known/x402.json") {
-      const [facilitatorInfo, usdcAta] = await Promise.all([
+      const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
+        getSecondaryFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
       return jsonResponse(
         buildX402Discovery(origin, {
           config,
           facilitatorInfo,
+          secondaryFacilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
         })
       );
     }
 
     if (method === "GET" && pathname === "/llms.txt") {
-      const [facilitatorInfo, usdcAta] = await Promise.all([
+      const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
+        getSecondaryFacilitatorInfo(env, fetchImpl),
         checkUsdcAtaInitialized(env, fetchImpl),
       ]);
       return new Response(
         buildLlmsTxt(origin, {
           config,
           facilitatorInfo,
+          secondaryFacilitatorInfo,
           usdcAtaInitialized: usdcAta.initialized,
         }),
         {

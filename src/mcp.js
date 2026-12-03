@@ -135,7 +135,7 @@ export const MCP_TOOLS = [
   {
     name: "check_solana_payment_receipt",
     description:
-      "PAID ($0.02 via x402 Solana USDT, X-API-Key, or X-Solana-Tx): Verifies a finalized Solana transaction against expected recipient, asset/mint (SOL or SPL), optional atomic amount, and optional reference key. Distinguishes verified, mismatch, failed_on_chain, not_found_or_unfinalized, and rpc_unavailable; sets attestation_grade=true ONLY when verified with a confirmed reference key.",
+      "PAID ($0.02 via x402 Solana USDC/USDT, X-API-Key, or X-Solana-Tx): Verifies a finalized Solana transaction against expected recipient, asset/mint (SOL or SPL), optional atomic amount, and optional reference key. Distinguishes verified, mismatch, failed_on_chain, not_found_or_unfinalized, and rpc_unavailable; sets attestation_grade=true ONLY when verified with a confirmed reference key.",
     inputSchema: {
       type: "object",
       properties: {
@@ -177,7 +177,7 @@ export const MCP_TOOLS = [
   {
     name: "get_payment_fixture_pack",
     description:
-      "PAID ($2.00 Pack via x402 Solana USDT, X-Solana-Tx, or redeemed $2 receipt_kit X-API-Key): Returns the deterministic 12-case Solana payment receipt & reconciliation JSONL fixture pack, SHA-256 manifest, and self-contained runnable Node.js local verifier harness.",
+      "PAID ($2.00 Pack via x402 Solana USDC/USDT, X-Solana-Tx, or redeemed $2 receipt_kit X-API-Key): Returns the deterministic 12-case Solana payment receipt & reconciliation JSONL fixture pack, SHA-256 manifest, and self-contained runnable Node.js local verifier harness.",
     inputSchema: {
       type: "object",
       properties: {

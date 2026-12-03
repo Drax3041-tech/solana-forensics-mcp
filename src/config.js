@@ -125,6 +125,9 @@ export function getConfig(env = {}) {
       : DEFAULTS.solanaRpcUrls;
 
   const parsedFreeLimit = Number.parseInt(env.FREE_PREVIEW_DAILY_LIMIT ?? "", 10);
+  const rawAtaMode = String(env.USDC_ATA_INITIALIZED ?? "auto").trim().toLowerCase();
+  const usdcAtaInitializedMode =
+    rawAtaMode === "true" ? "true" : rawAtaMode === "false" ? "false" : "auto";
 
   return {
     serviceName: env.SERVICE_NAME || DEFAULTS.serviceName,
@@ -135,6 +138,7 @@ export function getConfig(env = {}) {
     usdtAta: env.USDT_ATA || DEFAULTS.usdtAta,
     usdcMint: env.USDC_MINT || DEFAULTS.usdcMint,
     usdcAta: env.USDC_ATA || DEFAULTS.usdcAta,
+    usdcAtaInitializedMode,
     splTokenProgram: DEFAULTS.splTokenProgram,
     token2022Program: DEFAULTS.token2022Program,
     associatedTokenProgram: DEFAULTS.associatedTokenProgram,
