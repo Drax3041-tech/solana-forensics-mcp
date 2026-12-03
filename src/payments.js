@@ -393,6 +393,152 @@ export async function getSolPriceUsd(env = {}, fetchImpl = fetch) {
   };
 }
 
+export function buildBazaarExtension({
+  type = "http",
+  method = "GET",
+  queryParams = null,
+  queryParamsSchema = null,
+  pathParams = null,
+  pathParamsSchema = null,
+  routeTemplate = null,
+  bodyType = "json",
+  body = null,
+  bodySchema = null,
+  toolName = null,
+  description = null,
+  transport = "streamable-http",
+  inputSchema = null,
+  example = null,
+  outputExample = {},
+} = {}) {
+  if (type === "mcp" && toolName) {
+    const mcpSchema = inputSchema || { type: "object", properties: {} };
+    return {
+      info: {
+        input: {
+          type: "mcp",
+          toolName,
+          ...(description ? { description } : {}),
+          transport,
+          inputSchema: mcpSchema,
+          ...(example !== undefined && example !== null ? { example } : {}),
+        },
+        output: {
+          type: "json",
+          example: outputExample,
+        },
+      },
+      schema: {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        required: ["input"],
+        properties: {
+          input: {
+            type: "object",
+            required: ["type", "toolName", "inputSchema"],
+            additionalProperties: false,
+            properties: {
+              type: { type: "string", const: "mcp" },
+              toolName: { type: "string" },
+              ...(description ? { description: { type: "string" } } : {}),
+              transport: { type: "string", enum: ["streamable-http", "sse"] },
+              inputSchema: { type: "object" },
+              ...(example !== undefined && example !== null ? { example: { type: "object" } } : {}),
+            },
+          },
+          output: {
+            type: "object",
+            required: ["type"],
+            properties: {
+              type: { type: "string" },
+              example: { type: "object" },
+            },
+          },
+        },
+      },
+    };
+  }
+
+  const upperMethod = String(method || "GET").toUpperCase();
+  const isBodyMethod = upperMethod === "POST" || upperMethod === "PUT" || upperMethod === "PATCH";
+  const input = isBodyMethod
+    ? {
+        type: "http",
+        method: upperMethod,
+        bodyType: bodyType || "json",
+        body: body || {},
+        ...(pathParams ? { pathParams } : {}),
+      }
+    : {
+        type: "http",
+        method: upperMethod,
+        ...(queryParams ? { queryParams } : {}),
+        ...(pathParams ? { pathParams } : {}),
+      };
+
+  const inputProps = {
+    type: { type: "string", const: "http" },
+    method: { type: "string", enum: [upperMethod] },
+    ...(isBodyMethod
+      ? {
+          bodyType: { type: "string", enum: [bodyType || "json"] },
+          body: {
+            type: "object",
+            ...(bodySchema && typeof bodySchema === "object" ? bodySchema : {}),
+          },
+        }
+      : {}),
+    ...(!isBodyMethod && (queryParams || queryParamsSchema)
+      ? {
+          queryParams: {
+            type: "object",
+            ...(queryParamsSchema && typeof queryParamsSchema === "object" ? queryParamsSchema : {}),
+          },
+        }
+      : {}),
+    ...(pathParams || pathParamsSchema
+      ? {
+          pathParams: {
+            type: "object",
+            ...(pathParamsSchema && typeof pathParamsSchema === "object" ? pathParamsSchema : {}),
+          },
+        }
+      : {}),
+  };
+
+  return {
+    ...(routeTemplate ? { routeTemplate } : {}),
+    info: {
+      input,
+      output: {
+        type: "json",
+        example: outputExample,
+      },
+    },
+    schema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      required: ["input"],
+      properties: {
+        input: {
+          type: "object",
+          required: isBodyMethod ? ["type", "method", "bodyType", "body"] : ["type", "method"],
+          additionalProperties: false,
+          properties: inputProps,
+        },
+        output: {
+          type: "object",
+          required: ["type"],
+          properties: {
+            type: { type: "string" },
+            example: { type: "object" },
+          },
+        },
+      },
+    },
+  };
+}
+
 export function buildX402PaymentRequired({
   resourceUrl,
   description,
@@ -400,6 +546,7 @@ export function buildX402PaymentRequired({
   method = "GET",
   inputSchema = {},
   outputExample = {},
+  bazaarExtension = null,
   feePayer,
   secondaryFeePayer = null,
   usdcAtaInitialized = false,
@@ -450,28 +597,21 @@ export function buildX402PaymentRequired({
       description,
       mimeType: "application/json",
       serviceName: config.serviceName,
-      tags: ["solana", "token-2022", "security", "forensics", "payment-receipts", "reconciliation", "mcp"],
+      tags: ["solana", "token-2022", "security", "payment-receipts", "mcp"],
     },
     accepts,
     extensions: {
-      bazaar: {
-        info: {
-          input: {
-            type: "http",
-            method,
-            ...inputSchema,
-          },
-          output: {
-            type: "json",
-            example: outputExample,
-          },
-        },
-        schema: {
-          $schema: "https://json-schema.org/draft/2020-12/schema",
-          type: "object",
-          required: ["input"],
-        },
-      },
+      bazaar:
+        bazaarExtension ||
+        buildBazaarExtension({
+          type: "http",
+          method,
+          queryParams: inputSchema?.queryParams || null,
+          pathParams: inputSchema?.pathParams || null,
+          bodyType: inputSchema?.bodyType || "json",
+          body: inputSchema?.body || inputSchema?.bodyFields || null,
+          outputExample,
+        }),
     },
   };
 }
@@ -1122,6 +1262,7 @@ export async function authorizePaidRequest({
   method = "GET",
   inputSchema = {},
   outputExample = {},
+  bazaarExtension = null,
   env = {},
   fetchImpl = fetch,
 }) {
@@ -1198,6 +1339,7 @@ export async function authorizePaidRequest({
     method,
     inputSchema,
     outputExample,
+    bazaarExtension,
     feePayer: facilitatorInfo.feePayer,
     secondaryFeePayer: secondaryFacilitatorInfo?.feePayer || null,
     usdcAtaInitialized: usdcAtaStatus.initialized,

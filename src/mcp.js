@@ -1,5 +1,5 @@
 import { getConfig, PRICING } from "./config.js";
-import { authorizePaidRequest, checkFreePreviewRateLimit } from "./payments.js";
+import { authorizePaidRequest, buildBazaarExtension, checkFreePreviewRateLimit } from "./payments.js";
 import {
   buildPaymentFixturePack,
   buildPaymentReceiptSample,
@@ -26,6 +26,8 @@ export const MCP_TOOLS = [
         mint: {
           type: "string",
           description: "Solana base58 SPL or Token-2022 mint address (optional; defaults to PYUSD 2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo)",
+          default: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+          examples: ["2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo"],
         },
       },
       additionalProperties: false,
@@ -46,6 +48,7 @@ export const MCP_TOOLS = [
         mint: {
           type: "string",
           description: "Solana base58 SPL or Token-2022 mint address to audit",
+          examples: ["2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo"],
         },
       },
       required: ["mint"],
@@ -72,6 +75,7 @@ export const MCP_TOOLS = [
         address: {
           type: "string",
           description: "Solana base58 wallet address to audit",
+          examples: ["CU3jGXaBX3TLR24iY9SPcoFWbg5vKpyFKQMjuk9DFckt"],
         },
       },
       required: ["address"],
@@ -101,6 +105,7 @@ export const MCP_TOOLS = [
           minItems: 1,
           maxItems: 10,
           description: "Array of 1 to 10 Solana base58 mint addresses",
+          examples: [["2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo"]],
         },
       },
       required: ["mints"],
@@ -142,18 +147,22 @@ export const MCP_TOOLS = [
         signature: {
           type: "string",
           description: "Solana base58 transaction signature to verify at finalized commitment",
+          examples: ["2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"],
         },
         recipient: {
           type: "string",
           description: "Expected recipient Solana base58 wallet address",
+          examples: ["CU3jGXaBX3TLR24iY9SPcoFWbg5vKpyFKQMjuk9DFckt"],
         },
         mint: {
           type: "string",
           description: "Optional SPL token mint address (omit or pass 'SOL' for native SOL)",
+          examples: ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"],
         },
         amount_atomic: {
           oneOf: [{ type: "string" }, { type: "integer", minimum: 1 }],
           description: "Optional minimum expected amount in atomic units (e.g. '2000000' for 2.00 USDT)",
+          examples: ["2000000"],
         },
         reference: {
           type: "string",
@@ -185,6 +194,8 @@ export const MCP_TOOLS = [
           type: "string",
           enum: ["1"],
           description: "Fixture pack version (default '1')",
+          default: "1",
+          examples: ["1"],
         },
       },
       additionalProperties: false,
@@ -201,6 +212,21 @@ export const MCP_TOOLS = [
     },
   },
 ];
+
+const TOOL_MAP = new Map(MCP_TOOLS.map((t) => [t.name, t]));
+
+function buildMcpToolBazaar(toolName, exampleArgs, outputExample) {
+  const toolDef = TOOL_MAP.get(toolName);
+  return buildBazaarExtension({
+    type: "mcp",
+    toolName,
+    description: toolDef?.description || toolName,
+    transport: "streamable-http",
+    inputSchema: toolDef?.inputSchema || { type: "object", properties: {} },
+    example: exampleArgs,
+    outputExample,
+  });
+}
 
 function rpcResult(id, result) {
   return {
@@ -395,10 +421,15 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
       request,
       mcpPaymentPayload,
       pricing: PRICING.auditMint,
-      resourceUrl: `${origin}/v1/audit/mint/${mint}`,
-      method: "GET",
+      resourceUrl: `${origin}/mcp`,
+      method: "POST",
       inputSchema: { pathParams: { mint } },
       outputExample: { mint, riskScore: 85, riskLevel: "critical", findings: [] },
+      bazaarExtension: buildMcpToolBazaar(
+        "audit_solana_mint",
+        { mint },
+        { mint, riskScore: 85, riskLevel: "critical", findings: [] }
+      ),
       env,
       fetchImpl,
     });
@@ -449,10 +480,15 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
       request,
       mcpPaymentPayload,
       pricing: PRICING.auditWallet,
-      resourceUrl: `${origin}/v1/audit/wallet/${address}`,
-      method: "GET",
+      resourceUrl: `${origin}/mcp`,
+      method: "POST",
       inputSchema: { pathParams: { address } },
       outputExample: { address, solBalance: { sol: 1.25 }, tokenSummary: {}, flags: [] },
+      bazaarExtension: buildMcpToolBazaar(
+        "audit_solana_wallet",
+        { address },
+        { address, solBalance: { sol: 1.25 }, tokenSummary: {}, flags: [] }
+      ),
       env,
       fetchImpl,
     });
@@ -515,10 +551,15 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
       request,
       mcpPaymentPayload,
       pricing: PRICING.auditBatch,
-      resourceUrl: `${origin}/v1/audit/batch`,
+      resourceUrl: `${origin}/mcp`,
       method: "POST",
       inputSchema: { bodyType: "json", bodyFields: { mints: "string[] (1..10)" } },
       outputExample: { mode: "batch_mint_audit", requestedCount: 2, results: [] },
+      bazaarExtension: buildMcpToolBazaar(
+        "batch_audit_solana_mints",
+        { mints },
+        { mode: "batch_mint_audit", requestedCount: mints.length, results: [] }
+      ),
       env,
       fetchImpl,
     });
@@ -594,8 +635,8 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
       request,
       mcpPaymentPayload,
       pricing: PRICING.receiptCheck,
-      resourceUrl: `${origin}/v1/payment-receipts/check?${qs.toString()}`,
-      method: "GET",
+      resourceUrl: `${origin}/mcp`,
+      method: "POST",
       inputSchema: {
         queryParams: {
           signature: validated.signature,
@@ -611,6 +652,22 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
         commitment: "finalized",
         mismatch_reasons: [],
       },
+      bazaarExtension: buildMcpToolBazaar(
+        "check_solana_payment_receipt",
+        {
+          signature: validated.signature,
+          recipient: validated.recipient,
+          ...(validated.mint ? { mint: validated.mint } : {}),
+          ...(validated.amount_atomic ? { amount_atomic: validated.amount_atomic } : {}),
+          ...(validated.reference ? { reference: validated.reference } : {}),
+        },
+        {
+          status: "verified",
+          attestation_grade: true,
+          commitment: "finalized",
+          mismatch_reasons: [],
+        }
+      ),
       env,
       fetchImpl,
     });
@@ -660,8 +717,8 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
       request,
       mcpPaymentPayload,
       pricing: PRICING.receiptFixtures,
-      resourceUrl: `${origin}/v1/payment-receipts/fixtures?version=${encodeURIComponent(version)}`,
-      method: "GET",
+      resourceUrl: `${origin}/mcp`,
+      method: "POST",
       inputSchema: { queryParams: { version } },
       outputExample: {
         mode: "payment_fixture_pack",
@@ -669,6 +726,16 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
         version: "1",
         case_count: 12,
       },
+      bazaarExtension: buildMcpToolBazaar(
+        "get_payment_fixture_pack",
+        { version },
+        {
+          mode: "payment_fixture_pack",
+          pack_id: "solana-payment-receipt-fixtures-v1",
+          version: "1",
+          case_count: 12,
+        }
+      ),
       env,
       fetchImpl,
     });

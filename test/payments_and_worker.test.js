@@ -277,6 +277,9 @@ test("402 x402 v2 challenge dynamically gates USDC when ATA is uninitialized vs 
   assert.equal(decoded1.accepts[0].payTo, WALLET);
   assert.equal(decoded1.accepts[0].extra.feePayer, DEFAULTS.fallbackPayAiFeePayer);
   assert.ok(decoded1.extensions.bazaar.info.input);
+  assert.ok(Array.isArray(decoded1.resource.tags) && decoded1.resource.tags.length <= 5);
+  assert.equal(decoded1.extensions.bazaar.routeTemplate, "/v1/audit/mint/:mint");
+  assert.equal(decoded1.extensions.bazaar.info.input.pathParams.mint, PYUSD_MINT);
 
   // Case 2: USDC ATA initialized -> USDC (PayAI), USDC (Dexter), and USDT (PayAI) in accepts[]
   const env2 = makeEnv();
@@ -637,6 +640,9 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
     )
   ).json();
   assert.equal(mcpList.result.tools.length, 7);
+  const auditMintTool = mcpList.result.tools.find((t) => t.name === "audit_solana_mint");
+  assert.ok(Array.isArray(auditMintTool.inputSchema.properties.mint.examples));
+  assert.ok(auditMintTool.inputSchema.properties.mint.examples.length >= 1);
 
   const mcpPreview = await (
     await handleRequest(
@@ -683,6 +689,9 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
   assert.equal(mcpUnpaid.result.structuredContent.x402Version, 2);
   assert.equal(mcpUnpaid.result.structuredContent.accepts[0].asset, USDT_MINT);
   assert.equal(JSON.parse(mcpUnpaid.result.content[0].text).x402Version, 2);
+  assert.equal(mcpUnpaid.result.structuredContent.resource.url, `${origin}/mcp`);
+  assert.equal(mcpUnpaid.result.structuredContent.extensions.bazaar.info.input.type, "mcp");
+  assert.equal(mcpUnpaid.result.structuredContent.extensions.bazaar.info.input.toolName, "audit_solana_mint");
 
   // MCP paid audit_solana_mint via _meta["x402/payment"] -> succeeds with _meta["x402/payment-response"]
   const mcpPaid = await (

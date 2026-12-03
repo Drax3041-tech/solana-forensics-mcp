@@ -10,6 +10,7 @@ import {
 import { handleMcpRequest } from "./mcp.js";
 import {
   authorizePaidRequest,
+  buildBazaarExtension,
   checkFreePreviewRateLimit,
   checkUsdcAtaInitialized,
   extractAuthFromRequest,
@@ -293,6 +294,30 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           riskLevel: "critical",
           findings: [],
         },
+        bazaarExtension: buildBazaarExtension({
+          type: "http",
+          method: "GET",
+          routeTemplate: "/v1/audit/mint/:mint",
+          pathParams: { mint },
+          pathParamsSchema: {
+            properties: {
+              mint: {
+                type: "string",
+                description: "Solana base58 SPL or Token-2022 mint address",
+                examples: [config.defaultPreviewMint],
+              },
+            },
+            required: ["mint"],
+          },
+          outputExample: {
+            mode: "deep_audit",
+            mint,
+            program: "spl-token-2022",
+            riskScore: 85,
+            riskLevel: "critical",
+            findings: [],
+          },
+        }),
         env,
         fetchImpl,
       });
@@ -328,6 +353,29 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           tokenSummary: {},
           flags: [],
         },
+        bazaarExtension: buildBazaarExtension({
+          type: "http",
+          method: "GET",
+          routeTemplate: "/v1/audit/wallet/:address",
+          pathParams: { address },
+          pathParamsSchema: {
+            properties: {
+              address: {
+                type: "string",
+                description: "Solana base58 wallet address",
+                examples: [config.settlementWallet],
+              },
+            },
+            required: ["address"],
+          },
+          outputExample: {
+            mode: "wallet_audit",
+            address,
+            solBalance: { lamports: 56025790, sol: 0.05602579 },
+            tokenSummary: {},
+            flags: [],
+          },
+        }),
         env,
         fetchImpl,
       });
@@ -372,6 +420,25 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
         method: "POST",
         inputSchema: { bodyType: "json", bodyFields: { mints: "string[] (1..10)" } },
         outputExample: { mode: "batch_mint_audit", requestedCount: 2, results: [] },
+        bazaarExtension: buildBazaarExtension({
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          body: { mints },
+          bodySchema: {
+            properties: {
+              mints: {
+                type: "array",
+                items: { type: "string" },
+                minItems: 1,
+                maxItems: 10,
+                examples: [[config.defaultPreviewMint]],
+              },
+            },
+            required: ["mints"],
+          },
+          outputExample: { mode: "batch_mint_audit", requestedCount: 2, results: [] },
+        }),
         env,
         fetchImpl,
       });
@@ -406,28 +473,44 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
         validateReceiptCheckParams(rawParams);
       }
 
+      const sampleQueryParams = {
+        signature: rawParams.signature || "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+        recipient: rawParams.recipient || config.settlementWallet,
+        ...(rawParams.mint ? { mint: rawParams.mint } : { mint: config.usdtMint }),
+        ...(rawParams.amount_atomic ? { amount_atomic: rawParams.amount_atomic } : { amount_atomic: "2000000" }),
+        ...(rawParams.reference ? { reference: rawParams.reference } : {}),
+      };
+      const receiptCheckOutputExample = {
+        schema_version: "1.0",
+        mode: "payment_receipt_check",
+        status: "verified",
+        attestation_grade: true,
+        commitment: "finalized",
+        mismatch_reasons: [],
+      };
       const auth = await authorizePaidRequest({
         request,
         pricing: PRICING.receiptCheck,
         resourceUrl: `${origin}/v1/payment-receipts/check${url.search}`,
         method: "GET",
-        inputSchema: {
-          queryParams: {
-            signature: rawParams.signature || "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
-            recipient: rawParams.recipient || config.settlementWallet,
-            ...(rawParams.mint ? { mint: rawParams.mint } : { mint: config.usdtMint }),
-            ...(rawParams.amount_atomic ? { amount_atomic: rawParams.amount_atomic } : { amount_atomic: "2000000" }),
-            ...(rawParams.reference ? { reference: rawParams.reference } : {}),
+        inputSchema: { queryParams: sampleQueryParams },
+        outputExample: receiptCheckOutputExample,
+        bazaarExtension: buildBazaarExtension({
+          type: "http",
+          method: "GET",
+          queryParams: sampleQueryParams,
+          queryParamsSchema: {
+            properties: {
+              signature: { type: "string", description: "Solana base58 tx signature" },
+              recipient: { type: "string", description: "Expected recipient Solana address" },
+              mint: { type: "string", description: "Optional SPL mint or 'SOL'" },
+              amount_atomic: { type: "string", description: "Optional minimum atomic amount" },
+              reference: { type: "string", description: "Optional reference pubkey" },
+            },
+            required: ["signature", "recipient"],
           },
-        },
-        outputExample: {
-          schema_version: "1.0",
-          mode: "payment_receipt_check",
-          status: "verified",
-          attestation_grade: true,
-          commitment: "finalized",
-          mismatch_reasons: [],
-        },
+          outputExample: receiptCheckOutputExample,
+        }),
         env,
         fetchImpl,
       });
@@ -471,6 +554,22 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           version: "1",
           case_count: 12,
         },
+        bazaarExtension: buildBazaarExtension({
+          type: "http",
+          method: "GET",
+          queryParams: { version },
+          queryParamsSchema: {
+            properties: {
+              version: { type: "string", enum: ["1"], default: "1" },
+            },
+          },
+          outputExample: {
+            mode: "payment_fixture_pack",
+            pack_id: "solana-payment-receipt-fixtures-v1",
+            version: "1",
+            case_count: 12,
+          },
+        }),
         env,
         fetchImpl,
       });
