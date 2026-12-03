@@ -3,6 +3,7 @@ import {
   buildLlmsTxt,
   buildMcpServerCard,
   buildOpenApiSpec,
+  buildWellKnownX402,
   buildX402Discovery,
   renderLandingPage,
 } from "./discovery.js";
@@ -194,6 +195,12 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           usdcAtaInitialized: usdcAta.initialized,
         })
       );
+    }
+
+    if (method === "GET" && pathname === "/.well-known/x402") {
+      return jsonResponse(buildWellKnownX402(origin, { config }), 200, {
+        "cache-control": "public, max-age=120",
+      });
     }
 
     if (method === "GET" && pathname === "/llms.txt") {

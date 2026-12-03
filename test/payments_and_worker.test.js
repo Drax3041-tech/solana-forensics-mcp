@@ -566,7 +566,19 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
   assert.equal(openapi.servers[0].url, origin);
   assert.ok(typeof openapi.info["x-guidance"] === "string" && openapi.info["x-guidance"].includes("PayAI or Dexter"));
   assert.ok(openapi.paths["/llms.txt"]);
+  assert.ok(openapi.paths["/.well-known/x402"]);
   assert.ok(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"]);
+  assert.deepEqual(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"].protocols, ["x402"]);
+  assert.deepEqual(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"].price, {
+    amount: "0.02",
+    currency: "USDT",
+    chain: "solana",
+  });
+
+  const wellKnownX402 = await (await handleRequest(new Request(`${origin}/.well-known/x402`), env, null, mockFetch)).json();
+  assert.equal(wellKnownX402.version, 1);
+  assert.ok(Array.isArray(wellKnownX402.resources) && wellKnownX402.resources.length === 4);
+  assert.ok(wellKnownX402.resources.includes(`${origin}/v1/payment-receipts/fixtures?version=1`));
 
   const llmsRes = await handleRequest(new Request(`${origin}/llms.txt`), env, null, mockFetch);
   assert.equal(llmsRes.status, 200);

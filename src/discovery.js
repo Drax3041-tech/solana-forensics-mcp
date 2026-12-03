@@ -45,10 +45,19 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, secondaryFac
   const hasDistinctSecondary = Boolean(secondaryFeePayer && secondaryFeePayer !== facilitatorInfo.feePayer && secondaryFacilitatorInfo?.url);
 
   const xPaymentInfo = (pricing) => ({
+    protocols: ["x402"],
     protocol: "x402",
     version: 2,
+    x402Version: 2,
+    pricingMode: "fixed",
     scheme: "exact",
     network: config.solanaNetworkCaip2,
+    networks: ["solana"],
+    price: {
+      amount: pricing.usd.toFixed(2),
+      currency: usdcAtaInitialized ? "USDC" : "USDT",
+      chain: "solana",
+    },
     priceUsd: pricing.usd,
     amountAtomic: pricing.atomicStable,
     payTo: config.settlementWallet,
@@ -88,6 +97,15 @@ export function buildOpenApiSpec(origin, { config, facilitatorInfo, secondaryFac
           summary: "Agent-readable llms.txt index of endpoints, MCP tools, and Solana/x402 payment rails",
           responses: {
             200: { description: "Plain-text Markdown llms.txt index" },
+          },
+        },
+      },
+      "/.well-known/x402": {
+        get: {
+          operationId: "getWellKnownX402",
+          summary: "Standard x402 well-known discovery document (version 1 resources list)",
+          responses: {
+            200: { description: "x402 v1 resource URL list" },
           },
         },
       },
@@ -354,6 +372,18 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, secondaryF
       inputSchema: t.inputSchema,
       payment: t["x-payment-info"] || { priceUsd: 0 },
     })),
+  };
+}
+
+export function buildWellKnownX402(origin, { config }) {
+  return {
+    version: 1,
+    resources: [
+      `${origin}/v1/payment-receipts/check?signature=${SAMPLE_RECEIPT_SIGNATURE}&recipient=${config.settlementWallet}&mint=${config.usdtMint}&amount_atomic=2000000`,
+      `${origin}/v1/payment-receipts/fixtures?version=1`,
+      `${origin}/v1/audit/mint/${config.defaultPreviewMint}`,
+      `${origin}/v1/audit/wallet/${config.settlementWallet}`,
+    ],
   };
 }
 

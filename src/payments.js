@@ -140,7 +140,7 @@ export async function getFacilitatorInfo(env = {}, fetchImpl = fetch) {
       const raw = await kv.get(cacheKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed.url && parsed.feePayer) {
+        if (parsed.url && parsed.feePayer && parsed.name === "payai") {
           return { ...parsed, cached: true };
         }
       }
@@ -157,12 +157,12 @@ export async function getFacilitatorInfo(env = {}, fetchImpl = fetch) {
   for (const cand of candidates) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
+      const timer = setTimeout(() => controller.abort(), 7000);
       let res;
       try {
         res = await fetchImpl(`${cand.url.replace(/\/+$/, "")}/supported`, {
           method: "GET",
-          headers: { accept: "application/json" },
+          headers: { accept: "application/json", "user-agent": "Octopus-SolanaForensicsMCP/1.1" },
           signal: controller.signal,
         });
       } finally {
@@ -188,7 +188,7 @@ export async function getFacilitatorInfo(env = {}, fetchImpl = fetch) {
           recentBlockhash: match.extra.recentBlockhash || null,
           checkedAt: new Date().toISOString(),
         };
-        if (kv && typeof kv.put === "function") {
+        if (cand.name === "payai" && kv && typeof kv.put === "function") {
           try {
             await kv.put(cacheKey, JSON.stringify(info), {
               expirationTtl: Math.max(60, config.facilitatorCacheTtlSeconds),
