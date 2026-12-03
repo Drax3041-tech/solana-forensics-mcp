@@ -13,7 +13,7 @@ Inspect any Solana Mainnet-Beta mint or wallet for rug-pull mechanics, verify fi
 - **Agent Directory (`llms.txt`):** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/llms.txt`
 - **OpenAPI 3.1 Spec:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/openapi.json`
 - **MCP Server Card:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/mcp/server-card.json`
-- **x402 Discovery:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/x402.json`
+- **x402 Discovery:** `https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/x402.json` (and `/.well-known/x402`)
 
 ---
 
@@ -145,7 +145,7 @@ Start free, pay per call autonomously with **x402 v2**, or redeem a prepaid **AP
 
 ### Option A: Pay-Per-Call with x402 v2 (Autonomous Agents)
 
-Unauthenticated requests to paid REST endpoints return `HTTP 402` with a base64 `PAYMENT-REQUIRED` header (and unpaid MCP tool calls return structured x402 v2 payment challenges). Active x402 v2 settlement uses **USDT** (`Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB`) via **PayAI x402 v2** (`https://facilitator.payai.network`) on `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`.
+Unauthenticated requests to paid REST endpoints return `HTTP 402` with a base64 `PAYMENT-REQUIRED` header (and unpaid MCP tool calls return structured x402 v2 payment challenges). Active x402 v2 settlement accepts **USDC** (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) and **USDT** (`Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB`) on `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` via **PayAI x402 v2** (`https://facilitator.payai.network`) with **Dexter** (`https://x402.dexter.cash`) secondary facilitator routing for USDC.
 
 ### Option B: Instant Prepaid API Key Packs (Solana Pay / Direct Transfer)
 
@@ -155,7 +155,7 @@ Send **SOL**, **USDT** (`Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB`), or **US
 CU3jGXaBX3TLR24iY9SPcoFWbg5vKpyFKQMjuk9DFckt
 ```
 
-> **USDC Account Rent Notice:** First USDC payment to this wallet may require ~0.00149 SOL refundable token-account rent funded by sender plus network fees; SOL and USDT require no new recipient account.
+> **USDC & USDT Accounts Ready:** Both the canonical USDC (`B1vzGkmrQSQhEBb9HBsuC7DpcwdeXUZLVZZYZd8kBjQr`) and USDT (`B3wn5B19BwAyV2Zeimb5nQKNEHqyzeebJ5WbG12AanTo`) associated token accounts are initialized on-chain (zero extra recipient account-creation rent for buyers).
 
 | Pack ID | Price (USD) | Calls Included | Fixture Pack Included | Expiration |
 | --- | --- | --- | --- | --- |
@@ -196,7 +196,7 @@ Then pass the returned key via `X-API-Key: sf_live_...` or `Authorization: Beare
 - **Agent Directory (`llms.txt`):** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/llms.txt`
 - **OpenAPI 3.1 Spec:** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/openapi.json`
 - **MCP Server Card:** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/mcp/server-card.json`
-- **x402 Resource Discovery:** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/x402.json`
+- **x402 Resource Discovery:** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/x402.json` & `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/.well-known/x402`
 - **Service Health:** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/health`
 - **Credit Packs Catalog:** `GET https://solana-forensics-mcp.nguyenthanhnam-pye.workers.dev/v1/packs`
 

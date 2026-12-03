@@ -24,6 +24,13 @@ test("landing retains Glama and renders standalone checkout and preview controls
  assert.doesNotThrow(() => new vm.Script(scripts[0][1]));
  assert.doesNotMatch(html, /<script[^>]+src=/i);
 });
+test("landing puts USDC first and omits uninitialized rent warning when USDC ATA is initialized", async () => {
+ const html = renderLandingPage(base, {config:(await import("../src/config.js")).getConfig({}), facilitatorInfo:{name:"test",url:base,feePayer:wallet}, usdcAtaInitialized:true, solPriceUsd:150});
+ assert.ok(html.includes('<select id="wave6-asset"><option>USDC</option><option>USDT</option><option>SOL</option></select>'));
+ assert.ok(html.includes("Canonical USDC and USDT token accounts are initialized on-chain (zero recipient ATA creation rent)."));
+ assert.ok(!html.includes("0.00149 SOL"));
+ assert.ok(!html.includes("x402 uses USDT until"));
+});
 test("independent decoder recovers exact stablecoin and native SOL URIs from SVG", () => {
  for (const mint of mints){
   const value = solanaPayUri(wallet,mint?"15.00":"0.100000001",mint);

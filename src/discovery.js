@@ -5,6 +5,8 @@ import { MCP_TOOLS } from "./mcp.js";
 const SAMPLE_RECEIPT_SIGNATURE =
   "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222";
 const SAMPLE_RECEIPT_REFERENCE = "DeXterR2kQm8AvRHnNPatWkE46TfAcMeBDjb6FySoAb8";
+const USDC_INITIALIZED_DISCLOSURE =
+  "Canonical USDC ATA initialized on-chain (zero extra recipient account-creation rent).";
 
 function buildAcceptedAssets(config, usdcAtaInitialized) {
   return [
@@ -362,7 +364,7 @@ export function buildMcpServerCard(origin, { config, facilitatorInfo, secondaryF
       feePayer: facilitatorInfo.feePayer,
       ...(hasDistinctSecondary ? { secondaryFeePayer } : {}),
       usdcAtaInitialized: Boolean(usdcAtaInitialized),
-      usdcAtaDisclosure: USDC_ATA_RENT_DISCLOSURE,
+      usdcAtaDisclosure: usdcAtaInitialized ? USDC_INITIALIZED_DISCLOSURE : USDC_ATA_RENT_DISCLOSURE,
       assets: buildAcceptedAssets(config, usdcAtaInitialized),
       creditPacks: Object.values(CREDIT_PACKS),
     },
@@ -419,7 +421,7 @@ export function buildX402Discovery(origin, { config, facilitatorInfo, secondaryF
     },
     usdcAta: config.usdcAta,
     usdcAtaInitialized: Boolean(usdcAtaInitialized),
-    usdcAtaDisclosure: USDC_ATA_RENT_DISCLOSURE,
+    usdcAtaDisclosure: usdcAtaInitialized ? USDC_INITIALIZED_DISCLOSURE : USDC_ATA_RENT_DISCLOSURE,
     activeX402Assets: activeAssets,
     resources: [
       {
@@ -612,6 +614,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, secondaryFa
     mint: true,
     service: "solana-forensics-mcp",
     paid: "/v1/payment-receipts/fixtures?version=1",
+    usdcAtaInitialized: Boolean(usdcAtaInitialized),
     packs: Object.values(CREDIT_PACKS).map((t) => ({
       id: t.id,
       name: t.name,
@@ -638,7 +641,7 @@ export function renderLandingPage(origin, { config, facilitatorInfo, secondaryFa
     </table>
 
     <h2>Permissionless Solana Pay Packs</h2>
-    <p>Send native <strong>SOL</strong>, <strong>USDT</strong>, or <strong>USDC</strong> on Solana Mainnet-Beta directly to <code class="mono">${wallet}</code>, then redeem your transaction signature at <code>POST /v1/keys/redeem</code>. ${USDC_ATA_RENT_DISCLOSURE}</p>
+    <p>Send native <strong>SOL</strong>, <strong>USDT</strong>, or <strong>USDC</strong> on Solana Mainnet-Beta directly to <code class="mono">${wallet}</code>, then redeem your transaction signature at <code>POST /v1/keys/redeem</code>. ${usdcAtaInitialized ? USDC_INITIALIZED_DISCLOSURE : USDC_ATA_RENT_DISCLOSURE}</p>
     <div class="grid">
       <div class="card">
         <h3>Payment Receipt Kit</h3>
@@ -698,7 +701,7 @@ curl -s -H "X-API-Key: sf_live_..." "${origin}/v1/payment-receipts/fixtures?vers
       x402 Facilitator: ${facilitatorInfo.url} (feePayer: ${facilitatorInfo.feePayer})${hasDistinctSecondary ? ` + ${secondaryFacilitatorInfo.url} (feePayer: ${secondaryFeePayer})` : ""}<br/>
       Active x402 Assets: ${usdcAtaInitialized ? "USDC + USDT" : "USDT (USDC stays disabled on x402 until canonical ATA initializes)"}<br/>
       Direct Solana Pay Assets: SOL, USDT, USDC<br/>
-      USDC Note: ${USDC_ATA_RENT_DISCLOSURE}
+      USDC Status: ${usdcAtaInitialized ? USDC_INITIALIZED_DISCLOSURE : USDC_ATA_RENT_DISCLOSURE}
     </div>
   </main>
 </body>
@@ -761,7 +764,7 @@ export function buildLlmsTxt(origin, { config, facilitatorInfo, secondaryFacilit
     `- Rail 1 (x402 v2): ${facNote}; active x402 assets: ${activeX402Assets}. Send PAYMENT-SIGNATURE header or MCP _meta["x402/payment"].`,
     `- Rail 2 (Direct Solana Tx Proof): Send SOL, USDT (${config.usdtMint}), or USDC (${config.usdcMint}) directly to ${config.settlementWallet} and pass X-Solana-Tx: <signature>.`,
     `- Rail 3 (Prepaid API Key Packs): Redeem any confirmed SOL, USDT, or USDC tx at POST ${origin}/v1/keys/redeem and pass X-API-Key: <key>.`,
-    `- USDC ATA Disclosure: ${USDC_ATA_RENT_DISCLOSURE}`,
+    `- USDC Status: ${usdcAtaInitialized ? USDC_INITIALIZED_DISCLOSURE : USDC_ATA_RENT_DISCLOSURE}`,
     ...packLines,
     "",
   ].join("\n");

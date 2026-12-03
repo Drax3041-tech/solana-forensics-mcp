@@ -803,3 +803,19 @@ test("Facilitator falls back to Dexter when PayAI /supported is unavailable", as
   const decoded = decodeBase64Json(res.headers.get("PAYMENT-REQUIRED"));
   assert.equal(decoded.accepts[0].extra.feePayer, DEFAULTS.fallbackDexterFeePayer);
 });
+
+test("Discovery surfaces (/, /llms.txt, server-card, x402.json) reflect initialized USDC ATA cleanly", async () => {
+  const env = makeEnv();
+  const mockFetch = createMockFetch({ usdcAtaInitialized: true });
+  const origin = "https://solana-forensics-mcp.example.workers.dev";
+
+  const html = await (await handleRequest(new Request(`${origin}/`), env, null, mockFetch)).text();
+  assert.ok(html.includes("Canonical USDC ATA initialized on-chain (zero extra recipient account-creation rent)."));
+  assert.ok(!html.includes("0.00149 SOL"));
+  assert.ok(!html.includes("x402 uses USDT until"));
+
+  const llms = await (await handleRequest(new Request(`${origin}/llms.txt`), env, null, mockFetch)).text();
+  assert.ok(llms.includes("active x402 assets: USDC, USDT"));
+  assert.ok(llms.includes("Canonical USDC ATA initialized on-chain"));
+  assert.ok(!llms.includes("0.00149 SOL"));
+});

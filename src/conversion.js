@@ -174,7 +174,14 @@ function bindConversion(config) {
   });
 }
 
-export function conversionPanel({ wallet, usdcMint, usdtMint, packs, mint = false, service, paid }) {
+export function conversionPanel({ wallet, usdcMint, usdtMint, packs, mint = false, service, paid, usdcAtaInitialized = false }) {
+  const usdcInit = Boolean(usdcAtaInitialized);
+  const assetOptions = usdcInit
+    ? '<option>USDC</option><option>USDT</option><option>SOL</option>'
+    : '<option>USDT</option><option>USDC</option><option>SOL</option>';
+  const ataNotice = usdcInit
+    ? '<p>Canonical USDC and USDT token accounts are initialized on-chain (zero recipient ATA creation rent). Both USDC and USDT are active on x402 v2 and direct Solana Pay; SOL amounts are estimates based on the quoted exchange rate.</p>'
+    : '<p>' + USDC_ATA_RENT_DISCLOSURE + ' This is separate from x402 availability (x402 uses USDT until the canonical USDC ATA is initialized). SOL amounts are estimates based on the quoted exchange rate.</p>';
   let templates = "";
   const config = { wallet, mint, service, paid, packs: packs.map(({id, name, usd, calls, sol}) => {
     const quotes = {
@@ -198,8 +205,8 @@ export function conversionPanel({ wallet, usdcMint, usdtMint, packs, mint = fals
     '<p id="wave6-preview-status" role="status"></p><ul id="wave6-preview-data"></ul>',
     mint ? '<p id="wave6-receipt-sample-status" role="status"></p><pre id="wave6-receipt-sample-out" hidden></pre>' : '',
     '</fieldset></form>',
-    '<fieldset><legend>1. Select a credit pack and pay on Solana mainnet</legend><label>Credit pack <select id="wave6-pack"></select></label><label>Asset <select id="wave6-asset"><option>USDT</option><option>USDC</option><option>SOL</option></select></label>',
-    '<p>' + USDC_ATA_RENT_DISCLOSURE + ' This is separate from x402 availability (x402 uses USDT until the canonical USDC ATA is initialized). SOL amounts are estimates based on the quoted exchange rate.</p>',
+    '<fieldset><legend>1. Select a credit pack and pay on Solana mainnet</legend><label>Credit pack <select id="wave6-pack"></select></label><label>Asset <select id="wave6-asset">' + assetOptions + '</select></label>',
+    ataNotice,
     '<p>Wallet: <code id="wave6-wallet"></code> <button type="button" id="wave6-copy-wallet">Copy wallet address</button></p>',
     '<div id="wave6-qr"></div><p><code id="wave6-uri"></code> <button type="button" id="wave6-copy-uri">Copy Solana Pay URI</button></p><p id="wave6-copy-status" role="status"></p>',
     templates, '</fieldset>',
