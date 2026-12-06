@@ -208,13 +208,13 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
     if (method === "GET" && pathname === "/.well-known/paycheck.json") {
       return jsonResponse(
         {
-          payTo: [config.payTo],
+          payTo: [config.settlementWallet],
           requests: {
             "/v1/payment-receipts/check": {
               method: "GET",
               query: {
                 signature: "SXjHQQy8cdGttRdEyGuAQzmbr9ubF7CHzXrdHNoDdCRGmRmiDdZQVRYZsT1F6KLxxdS71hGMhppMQeD292psVn1",
-                recipient: config.payTo,
+                recipient: config.settlementWallet,
                 asset: "USDT",
                 min_amount: "5.98",
               },
@@ -222,6 +222,12 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
             "/v1/trenches/trending": {
               method: "GET",
               query: { limit: "5" },
+            },
+            "/v1/token/intel/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo": {
+              method: "GET",
+            },
+            "/v1/audit/mint/2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo": {
+              method: "GET",
             },
           },
         },
