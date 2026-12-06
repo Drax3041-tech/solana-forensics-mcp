@@ -205,6 +205,31 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
       });
     }
 
+    if (method === "GET" && pathname === "/.well-known/paycheck.json") {
+      return jsonResponse(
+        {
+          payTo: [config.payTo],
+          requests: {
+            "/v1/payment-receipts/check": {
+              method: "GET",
+              query: {
+                signature: "SXjHQQy8cdGttRdEyGuAQzmbr9ubF7CHzXrdHNoDdCRGmRmiDdZQVRYZsT1F6KLxxdS71hGMhppMQeD292psVn1",
+                recipient: config.payTo,
+                asset: "USDT",
+                min_amount: "5.98",
+              },
+            },
+            "/v1/trenches/trending": {
+              method: "GET",
+              query: { limit: "5" },
+            },
+          },
+        },
+        200,
+        { "cache-control": "public, max-age=300" }
+      );
+    }
+
     if (method === "GET" && pathname === "/llms.txt") {
       const [facilitatorInfo, secondaryFacilitatorInfo, usdcAta] = await Promise.all([
         getFacilitatorInfo(env, fetchImpl),
