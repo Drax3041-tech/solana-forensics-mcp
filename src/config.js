@@ -1,6 +1,6 @@
 export const DEFAULTS = Object.freeze({
   serviceName: "Solana Forensics MCP",
-  serviceVersion: "1.1.0",
+  serviceVersion: "1.2.0",
   solanaNetworkCaip2: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
   settlementWallet: "CU3jGXaBX3TLR24iY9SPcoFWbg5vKpyFKQMjuk9DFckt",
   usdtMint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
@@ -33,26 +33,34 @@ export const USDC_ATA_RENT_DISCLOSURE =
   "First USDC payment to this wallet may require ~0.00149 SOL refundable token-account rent funded by sender plus network fees; SOL and USDT require no new recipient account.";
 
 export const PRICING = Object.freeze({
+  tokenIntel: Object.freeze({
+    id: "token_intel", usd: 0.005, atomicStable: "5000", apiKeyCalls: 1,
+    description: "Solana mint audit, market liquidity and price, and external risk summary",
+  }),
+  trenchesTrending: Object.freeze({
+    id: "trenches_trending", usd: 0.005, atomicStable: "5000", apiKeyCalls: 1,
+    description: "Solana DexScreener top boosts with market, authority, and risk enrichment",
+  }),
   auditMint: Object.freeze({
     id: "audit_mint",
-    usd: 0.02,
-    atomicStable: "20000", // 6 decimals
+    usd: 0.01,
+    atomicStable: "10000", // 6 decimals
     apiKeyCalls: 1,
     description:
       "Deep Solana SPL & Token-2022 mint audit with extensions, authorities, top-20 concentration, and deterministic rug risk score",
   }),
   auditWallet: Object.freeze({
     id: "audit_wallet",
-    usd: 0.02,
-    atomicStable: "20000",
+    usd: 0.01,
+    atomicStable: "10000",
     apiKeyCalls: 1,
     description:
       "Solana wallet counterparty, SOL balance, SPL & Token-2022 exposure, frozen account, and dust audit",
   }),
   auditBatch: Object.freeze({
     id: "audit_batch",
-    usd: 0.05,
-    atomicStable: "50000",
+    usd: 0.03,
+    atomicStable: "30000",
     apiKeyCalls: 3,
     maxMints: 10,
     description:
@@ -60,8 +68,8 @@ export const PRICING = Object.freeze({
   }),
   receiptCheck: Object.freeze({
     id: "receipt_check",
-    usd: 0.02,
-    atomicStable: "20000",
+    usd: 0.01,
+    atomicStable: "10000",
     apiKeyCalls: 1,
     description:
       "Finalized Solana payment receipt verification & reconciliation check (recipient, mint/SOL, atomic amount, and optional reference key)",
@@ -159,3 +167,7 @@ export function getConfig(env = {}) {
     solSlippageTolerance: DEFAULTS.solSlippageTolerance,
   };
 }
+
+export const SAMPLE_RECEIPT_SIGNATURE =
+  "SXjHQQy8cdGttRdEyGuAQzmbr9ubF7CHzXrdHNoDdCRGmRmiDdZQVRYZsT1F6KLxxdS71hGMhppMQeD292psVn1";
+export const SAMPLE_RECEIPT_AMOUNT_ATOMIC = "5989590";

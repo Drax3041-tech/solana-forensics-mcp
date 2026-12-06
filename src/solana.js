@@ -80,6 +80,8 @@ export async function solanaRpcCall(method, params, options = {}) {
     cacheKeyPrefix = "rpc",
     bypassCache = false,
     timeoutMs = 8500,
+    tryNextOnNull = false,
+    signal,
   } = options;
 
   const config = getConfig(env);
@@ -108,12 +110,14 @@ export async function solanaRpcCall(method, params, options = {}) {
   }
 
   const errors = [];
+  let nullResult;
   const maxPasses = 2;
   for (let pass = 0; pass < maxPasses; pass += 1) {
     if (pass > 0) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     for (const rpcUrl of config.solanaRpcUrls) {
+    signal?.throwIfAborted();
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -131,7 +135,7 @@ export async function solanaRpcCall(method, params, options = {}) {
             method,
             params,
           }),
-          signal: controller.signal,
+          signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
         });
       } finally {
         clearTimeout(timer);
@@ -164,6 +168,12 @@ export async function solanaRpcCall(method, params, options = {}) {
         );
       }
 
+      // Older transactions may be absent from one RPC's retained history.
+      if (tryNextOnNull && payload.result === null) {
+        nullResult ??= { result: null, rpcUrl, cached: false };
+        continue;
+      }
+
       if (cacheKey && kv && typeof kv.put === "function" && payload.result !== undefined) {
         try {
           // Cloudflare KV enforces minimum expirationTtl of 60 seconds
@@ -194,6 +204,7 @@ export async function solanaRpcCall(method, params, options = {}) {
       errors.push(`${rpcUrl}: ${err?.message || String(err)}`);
     }
     }
+    if (nullResult) return nullResult;
   }
 
   throw new ForensicsError(
@@ -695,7 +706,7 @@ export function scoreMintRisk({ mintInfo, extensionsAudit, concentration = null 
   };
 }
 
-function parseMintAccountValue(mintAddress, accountValue, config) {
+export function parseMintAccountValue(mintAddress, accountValue, config) {
   if (!accountValue) {
     throw new ForensicsError(
       `Account not found on Solana mainnet: ${mintAddress}`,
@@ -830,7 +841,7 @@ export async function previewMint(mintAddress, options = {}) {
 }
 
 export async function auditMint(mintAddress, options = {}) {
-  const { env = {}, fetchImpl = fetch } = options;
+  const { env = {}, fetchImpl = fetch, signal } = options;
   const config = getConfig(env);
 
   if (!isValidSolanaAddress(mintAddress)) {
@@ -844,7 +855,7 @@ export async function auditMint(mintAddress, options = {}) {
   const accountResp = await solanaRpcCall(
     "getAccountInfo",
     [mintAddress, { encoding: "jsonParsed", commitment: "confirmed" }],
-    { env, fetchImpl, cacheTtlSeconds: config.rpcCacheTtlSeconds }
+    { env, fetchImpl, signal, cacheTtlSeconds: config.rpcCacheTtlSeconds }
   );
 
   const parsedMint = parseMintAccountValue(mintAddress, accountResp.result?.value, config);
@@ -854,12 +865,12 @@ export async function auditMint(mintAddress, options = {}) {
     solanaRpcCall(
       "getTokenLargestAccounts",
       [mintAddress, { commitment: "confirmed" }],
-      { env, fetchImpl, cacheTtlSeconds: 30 }
+      { env, fetchImpl, signal, cacheTtlSeconds: 30 }
     ),
     solanaRpcCall(
       "getSignaturesForAddress",
       [mintAddress, { limit: 5, commitment: "confirmed" }],
-      { env, fetchImpl, cacheTtlSeconds: 30 }
+      { env, fetchImpl, signal, cacheTtlSeconds: 30 }
     ),
   ]);
 

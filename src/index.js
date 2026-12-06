@@ -1,4 +1,5 @@
-import { CREDIT_PACKS, getConfig, PRICING } from "./config.js";
+import { LIMIT_INPUT, MINT_INPUT, parseTrendingLimit, tokenIntel, trendingTrenches } from "./intel.js";
+import { CREDIT_PACKS, getConfig, PRICING, SAMPLE_RECEIPT_SIGNATURE, SAMPLE_RECEIPT_AMOUNT_ATOMIC } from "./config.js";
 import {
   buildLlmsTxt,
   buildMcpServerCard,
@@ -257,7 +258,7 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
           {
             ok: false,
             code: "RATE_LIMIT_EXCEEDED",
-            error: `Free preview daily limit (${rl.limit}/day/IP) reached. Upgrade via /v1/audit/mint/${mintParam} ($0.02) or credit packs at /v1/keys/redeem`,
+            error: `Free preview daily limit (${rl.limit}/day/IP) reached. Upgrade via /v1/audit/mint/${mintParam} ($0.01) or credit packs at /v1/keys/redeem`,
             limit: rl.limit,
             resetDateUtc: rl.resetDateUtc,
           },
@@ -268,6 +269,42 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
 
       const result = await previewMint(mintParam, { env, fetchImpl });
       return jsonResponse(result, 200, rlHeaders);
+    }
+
+    // Paid token intel and trending: challenge before any market/audit/cache work.
+    const intelPrefix = "/v1/token/intel/";
+    const isIntel = pathname.startsWith(intelPrefix);
+    if (method === "GET" && (isIntel || pathname === "/v1/trenches/trending")) {
+      // Base58 needs no URL escaping; reject malformed/extra path segments without decoding.
+      const mint = isIntel ? pathname.slice(intelPrefix.length) : null;
+      if (isIntel && !isValidSolanaAddress(mint)) {
+        return jsonResponse({ ok: false, code: "INVALID_ADDRESS", error: "Expected a Solana base58 mint address" }, 400);
+      }
+      let limit = LIMIT_INPUT.default;
+      if (!isIntel && Object.values(extractAuthFromRequest(request)).some(Boolean)) {
+        limit = parseTrendingLimit(url.searchParams.get("limit"));
+      }
+      const input = isIntel ? { pathParams: { mint } } : { queryParams: { limit: String(limit) } };
+      const pricing = isIntel ? PRICING.tokenIntel : PRICING.trenchesTrending;
+      const outputExample = isIntel
+        ? { mode: "token_intel", mint, compositeRiskScore: 30, verdict: "CAUTION" }
+        : { mode: "trenches_trending", limit, count: 0, items: [] };
+      const auth = await authorizePaidRequest({
+        request, pricing, resourceUrl: origin + pathname + (isIntel ? "" : url.search),
+        method: "GET", inputSchema: input, outputExample, env, fetchImpl,
+        bazaarExtension: buildBazaarExtension({
+          type: "http", method: "GET", ...input, outputExample,
+          ...(isIntel ? {
+            routeTemplate: intelPrefix + ":mint",
+            pathParamsSchema: { properties: { mint: MINT_INPUT }, required: ["mint"] },
+          } : {
+            queryParamsSchema: { properties: { limit: { type: "string", pattern: "^(?:[1-9]|10)$", default: "5", examples: ["5"] } } },
+          }),
+        }),
+      });
+      if (!auth.authorized) return paymentFailureResponse(auth);
+      const result = isIntel ? await tokenIntel(mint, { env, fetchImpl }) : await trendingTrenches(limit, { env, fetchImpl });
+      return jsonResponse({ ...result, paymentRail: auth.rail }, 200, auth.responseHeaders || {});
     }
 
     // 5. Paid Deep Mint Audit: GET /v1/audit/mint/:mint
@@ -457,7 +494,7 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
       return jsonResponse(sample, 200, { "cache-control": "public, max-age=300" });
     }
 
-    // 7c. Paid Solana Payment Receipt Check ($0.02): GET /v1/payment-receipts/check
+    // 7c. Paid Solana Payment Receipt Check ($0.01): GET /v1/payment-receipts/check
     if (method === "GET" && pathname === "/v1/payment-receipts/check") {
       const rawParams = {
         signature: url.searchParams.get("signature") ?? "",
@@ -474,17 +511,17 @@ export async function handleRequest(request, env = {}, ctx = null, fetchImpl = f
       }
 
       const sampleQueryParams = {
-        signature: rawParams.signature || "2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+        signature: rawParams.signature || SAMPLE_RECEIPT_SIGNATURE,
         recipient: rawParams.recipient || config.settlementWallet,
         ...(rawParams.mint ? { mint: rawParams.mint } : { mint: config.usdtMint }),
-        ...(rawParams.amount_atomic ? { amount_atomic: rawParams.amount_atomic } : { amount_atomic: "2000000" }),
+        amount_atomic: rawParams.amount_atomic || SAMPLE_RECEIPT_AMOUNT_ATOMIC,
         ...(rawParams.reference ? { reference: rawParams.reference } : {}),
       };
       const receiptCheckOutputExample = {
         schema_version: "1.0",
         mode: "payment_receipt_check",
         status: "verified",
-        attestation_grade: true,
+        attestation_grade: Boolean(sampleQueryParams.reference),
         commitment: "finalized",
         mismatch_reasons: [],
       };

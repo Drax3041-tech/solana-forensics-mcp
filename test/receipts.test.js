@@ -366,7 +366,7 @@ test("GET /v1/payment-receipts/sample returns schema + reconciliation snippet wi
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.mode, "payment_receipt_sample");
-  assert.equal(body.service_version, "1.1.0");
+  assert.equal(body.service_version, "1.2.0");
   assert.equal(body.sample_receipt.status, "verified");
   assert.equal(body.sample_receipt.attestation_grade, true);
   assert.equal(isValidSolanaSignature(body.sample_receipt.signature), true);
@@ -396,7 +396,7 @@ test("GET /v1/payment-receipts/check enforces 402 unpaid and accurately classifi
   assert.equal(decoded.x402Version, 2);
   assert.equal(decoded.accepts.length, 1);
   assert.equal(decoded.accepts[0].asset, USDT_MINT);
-  assert.equal(decoded.accepts[0].amount, "20000");
+  assert.equal(decoded.accepts[0].amount, "10000");
 
   // Redeem $2 receipt_kit pack -> 100 calls + fixture pack access
   const redeemRes = await handleRequest(
@@ -580,7 +580,7 @@ test("GET /v1/payment-receipts/fixtures is fail-closed when unpaid, unlocks with
   }
 });
 
-test("MCP tools/list exposes all 7 tools and tools/call handles payment_receipt_sample, check_solana_payment_receipt, and get_payment_fixture_pack", async () => {
+test("MCP tools/list exposes all 9 tools and tools/call handles payment_receipt_sample, check_solana_payment_receipt, and get_payment_fixture_pack", async () => {
   const env = makeEnv();
   const mockFetch = createReceiptMockFetch();
   const callMcp = (body, headers = {}) =>
@@ -598,7 +598,7 @@ test("MCP tools/list exposes all 7 tools and tools/call handles payment_receipt_
   // 1. tools/list -> 7 tools
   const listJson = await (await callMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" })).json();
   const toolNames = listJson.result.tools.map((t) => t.name);
-  assert.equal(toolNames.length, 7);
+  assert.equal(toolNames.length, 9);
   assert.ok(toolNames.includes("payment_receipt_sample"));
   assert.ok(toolNames.includes("check_solana_payment_receipt"));
   assert.ok(toolNames.includes("get_payment_fixture_pack"));
@@ -665,15 +665,15 @@ test("MCP tools/list exposes all 7 tools and tools/call handles payment_receipt_
   assert.equal(paidFxJson.result.isError, false);
   assert.equal(paidFxJson.result.structuredContent.case_count, 12);
 
-  // 6. Discovery surfaces reflect v1.1.0, OpenAPI 3.1.0, Bazaar metadata, and honest disclosure
+  // 6. Discovery surfaces reflect v1.2.0, OpenAPI 3.1.0, Bazaar metadata, and honest disclosure
   const openapi = await (await handleRequest(new Request(`${ORIGIN}/openapi.json`), env, null, mockFetch)).json();
-  assert.equal(openapi.info.version, "1.1.0");
+  assert.equal(openapi.info.version, "1.2.0");
   assert.ok(openapi.paths["/v1/payment-receipts/sample"]);
   assert.ok(openapi.paths["/v1/payment-receipts/check"].get["x-payment-info"]);
   assert.ok(openapi.paths["/v1/payment-receipts/fixtures"].get["x-payment-info"]);
 
   const x402 = await (await handleRequest(new Request(`${ORIGIN}/.well-known/x402.json`), env, null, mockFetch)).json();
-  assert.equal(x402.version, "1.1.0");
+  assert.equal(x402.version, "1.2.0");
   const checkRes = x402.resources.find((r) => r.url.endsWith("/v1/payment-receipts/check"));
   const fxRes = x402.resources.find((r) => r.url.endsWith("/v1/payment-receipts/fixtures"));
   assert.ok(checkRes?.extensions?.bazaar?.info?.input?.queryParams?.signature);
@@ -681,9 +681,29 @@ test("MCP tools/list exposes all 7 tools and tools/call handles payment_receipt_
   assert.deepEqual(checkRes.assets, [USDT_MINT]);
 
   const llmsTxt = await (await handleRequest(new Request(`${ORIGIN}/llms.txt`), env, null, mockFetch)).text();
-  assert.ok(llmsTxt.includes("v1.1.0"));
+  assert.ok(llmsTxt.includes("v1.2.0"));
   assert.ok(llmsTxt.includes("payment_receipt_sample"));
   assert.ok(llmsTxt.includes("check_solana_payment_receipt"));
   assert.ok(llmsTxt.includes("get_payment_fixture_pack"));
   assert.ok(llmsTxt.includes("0.00149 SOL"));
+});
+
+
+test("finalized receipt falls back when the primary RPC has pruned the transaction", async () => {
+  const { checkPaymentReceipt } = await import("../src/receipts.js");
+  const calls = [];
+  const mock = createReceiptMockFetch();
+  const urls = DEFAULTS.solanaRpcUrls;
+  const result = await checkPaymentReceipt({
+    signature: SIG_VALID_USDT, recipient: WALLET, mint: USDT_MINT, amount_atomic: "2000000",
+  }, {
+    fetchImpl: async (url, options) => {
+      calls.push(url);
+      if (url === urls[0]) return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+      return mock(url, options);
+    },
+  });
+  assert.deepEqual(calls, urls);
+  assert.equal(result.receipt.status, "verified");
+  assert.equal(result.receipt.attestation_grade, false);
 });

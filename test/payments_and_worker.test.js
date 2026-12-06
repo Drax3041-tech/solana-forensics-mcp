@@ -273,7 +273,7 @@ test("402 x402 v2 challenge dynamically gates USDC when ATA is uninitialized vs 
   assert.equal(decoded1.x402Version, 2);
   assert.equal(decoded1.accepts.length, 1);
   assert.equal(decoded1.accepts[0].asset, USDT_MINT);
-  assert.equal(decoded1.accepts[0].amount, "20000");
+  assert.equal(decoded1.accepts[0].amount, "10000");
   assert.equal(decoded1.accepts[0].payTo, WALLET);
   assert.equal(decoded1.accepts[0].extra.feePayer, DEFAULTS.fallbackPayAiFeePayer);
   assert.ok(decoded1.extensions.bazaar.info.input);
@@ -571,16 +571,16 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
   assert.ok(openapi.paths["/llms.txt"]);
   assert.ok(openapi.paths["/.well-known/x402"]);
   assert.ok(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"]);
-  assert.deepEqual(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"].protocols, ["x402"]);
+  assert.deepEqual(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"].protocols, [{ x402: {} }]);
   assert.deepEqual(openapi.paths["/v1/audit/mint/{mint}"].get["x-payment-info"].price, {
-    amount: "0.02",
-    currency: "USDT",
-    chain: "solana",
+    mode: "fixed",
+    currency: "USD",
+    amount: "0.010000",
   });
 
   const wellKnownX402 = await (await handleRequest(new Request(`${origin}/.well-known/x402`), env, null, mockFetch)).json();
   assert.equal(wellKnownX402.version, 1);
-  assert.ok(Array.isArray(wellKnownX402.resources) && wellKnownX402.resources.length === 4);
+  assert.ok(Array.isArray(wellKnownX402.resources) && wellKnownX402.resources.length === 6);
   assert.ok(wellKnownX402.resources.includes(`${origin}/v1/payment-receipts/fixtures?version=1`));
 
   const llmsRes = await handleRequest(new Request(`${origin}/llms.txt`), env, null, mockFetch);
@@ -594,7 +594,7 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
 
   const card = await (await handleRequest(new Request(`${origin}/.well-known/mcp/server-card.json`), env, null, mockFetch)).json();
   assert.equal(card.transport.url, `${origin}/mcp`);
-  assert.equal(card.tools.length, 7);
+  assert.equal(card.tools.length, 9);
 
   const x402Manifest = await (await handleRequest(new Request(`${origin}/.well-known/x402.json`), env, null, mockFetch)).json();
   assert.equal(x402Manifest.x402Version, 2);
@@ -639,7 +639,7 @@ test("Discovery endpoints, free preview rate limit, and MCP JSON-RPC v2 x402 flo
       mockFetch
     )
   ).json();
-  assert.equal(mcpList.result.tools.length, 7);
+  assert.equal(mcpList.result.tools.length, 9);
   const auditMintTool = mcpList.result.tools.find((t) => t.name === "audit_solana_mint");
   assert.ok(Array.isArray(auditMintTool.inputSchema.properties.mint.examples));
   assert.ok(auditMintTool.inputSchema.properties.mint.examples.length >= 1);

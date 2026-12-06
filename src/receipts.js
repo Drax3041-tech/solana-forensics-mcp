@@ -605,6 +605,7 @@ export async function checkPaymentReceipt(rawParams, options = {}) {
         env,
         fetchImpl,
         bypassCache: true,
+        tryNextOnNull: true,
         timeoutMs: 8500,
       }
     );

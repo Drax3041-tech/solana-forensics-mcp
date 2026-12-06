@@ -1,3 +1,4 @@
+import { BONK_MINT, MINT_INPUT, LIMIT_INPUT, parseTrendingLimit, tokenIntel, trendingTrenches } from "./intel.js";
 import { getConfig, PRICING } from "./config.js";
 import { authorizePaidRequest, buildBazaarExtension, checkFreePreviewRateLimit } from "./payments.js";
 import {
@@ -15,7 +16,17 @@ import {
   previewMint,
 } from "./solana.js";
 
+const INTEL_TOOLS = {
+  token_intel_solana: { pricing: PRICING.tokenIntel, properties: { mint: MINT_INPUT }, required: ["mint"] },
+  solana_trending_trenches: { pricing: PRICING.trenchesTrending, properties: { limit: LIMIT_INPUT }, required: [] },
+};
 export const MCP_TOOLS = [
+  ...Object.entries(INTEL_TOOLS).map(([name, { pricing, properties, required }]) => ({
+    name, description: "PAID ($0.005 USDC/USDT or 1 API key call): " + pricing.description,
+    inputSchema: { type: "object", properties, required },
+    annotations: { readOnlyHint: true },
+    "x-payment-info": { priceUsd: pricing.usd, amountAtomic: pricing.atomicStable, apiKeyCalls: pricing.apiKeyCalls },
+  })),
   {
     name: "preview_solana_mint",
     description:
@@ -41,7 +52,7 @@ export const MCP_TOOLS = [
   {
     name: "audit_solana_mint",
     description:
-      "PAID ($0.02 via x402 USDT/USDC, X-API-Key, or X-Solana-Tx): Deep Solana SPL & Token-2022 rug forensics report with full Token-2022 extension proofs, mint/freeze authority checks, top-20 holder concentration percentages (top1/top5/top10/top20), recent mint signatures, and deterministic 0-100 risk score.",
+      "PAID ($0.01 via x402 USDT/USDC, X-API-Key, or X-Solana-Tx): Deep Solana SPL & Token-2022 rug forensics report with full Token-2022 extension proofs, mint/freeze authority checks, top-20 holder concentration percentages (top1/top5/top10/top20), recent mint signatures, and deterministic 0-100 risk score.",
     inputSchema: {
       type: "object",
       properties: {
@@ -68,7 +79,7 @@ export const MCP_TOOLS = [
   {
     name: "audit_solana_wallet",
     description:
-      "PAID ($0.02 via x402 USDT/USDC, X-API-Key, or X-Solana-Tx): Solana wallet counterparty & exposure audit returning SOL balance, executable/program flags, SPL vs Token-2022 token counts, top holdings, frozen/delegated account flags, and dust/zero-balance exposure.",
+      "PAID ($0.01 via x402 USDT/USDC, X-API-Key, or X-Solana-Tx): Solana wallet counterparty & exposure audit returning SOL balance, executable/program flags, SPL vs Token-2022 token counts, top holdings, frozen/delegated account flags, and dust/zero-balance exposure.",
     inputSchema: {
       type: "object",
       properties: {
@@ -95,7 +106,7 @@ export const MCP_TOOLS = [
   {
     name: "batch_audit_solana_mints",
     description:
-      "PAID ($0.05 via x402 USDT/USDC, X-API-Key, or X-Solana-Tx): Batch deep Solana SPL & Token-2022 mint audit for up to 10 mints in a single call.",
+      "PAID ($0.03 via x402 USDT/USDC, X-API-Key, or X-Solana-Tx): Batch deep Solana SPL & Token-2022 mint audit for up to 10 mints in a single call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -140,7 +151,7 @@ export const MCP_TOOLS = [
   {
     name: "check_solana_payment_receipt",
     description:
-      "PAID ($0.02 via x402 Solana USDC/USDT, X-API-Key, or X-Solana-Tx): Verifies a finalized Solana transaction against expected recipient, asset/mint (SOL or SPL), optional atomic amount, and optional reference key. Distinguishes verified, mismatch, failed_on_chain, not_found_or_unfinalized, and rpc_unavailable; sets attestation_grade=true ONLY when verified with a confirmed reference key.",
+      "PAID ($0.01 via x402 Solana USDC/USDT, X-API-Key, or X-Solana-Tx): Verifies a finalized Solana transaction against expected recipient, asset/mint (SOL or SPL), optional atomic amount, and optional reference key. Distinguishes verified, mismatch, failed_on_chain, not_found_or_unfinalized, and rpc_unavailable; sets attestation_grade=true ONLY when verified with a confirmed reference key.",
     inputSchema: {
       type: "object",
       properties: {
@@ -332,7 +343,7 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
           version: config.serviceVersion,
         },
         instructions:
-          "Use preview_solana_mint and payment_receipt_sample (free) to inspect Token-2022 extensions or the normalized Solana payment receipt schema. Paid tools (audit_solana_mint, audit_solana_wallet, batch_audit_solana_mints, check_solana_payment_receipt, get_payment_fixture_pack) accept x402 v2 _meta['x402/payment'], X-API-Key, Authorization: Bearer, or X-Solana-Tx headers.",
+          "Use preview_solana_mint and payment_receipt_sample (free) to inspect Token-2022 extensions or the normalized Solana payment receipt schema. Paid tools (token_intel_solana, solana_trending_trenches, audit_solana_mint, audit_solana_wallet, batch_audit_solana_mints, check_solana_payment_receipt, get_payment_fixture_pack) accept x402 v2 _meta['x402/payment'], X-API-Key, Authorization: Bearer, or X-Solana-Tx headers.",
       }),
     };
   }
@@ -357,6 +368,46 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
   const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {};
   const mcpPaymentPayload = params?._meta?.["x402/payment"] ?? null;
 
+  if (Object.hasOwn(INTEL_TOOLS, toolName)) {
+    const isIntel = toolName === "token_intel_solana";
+    let auth;
+    try {
+      const mint = typeof args.mint === "string" ? args.mint.trim() : "";
+      if (isIntel && !isValidSolanaAddress(mint)) {
+        throw new ForensicsError("Expected a Solana base58 mint address", 400, "INVALID_ADDRESS");
+      }
+      if (!isIntel && args.limit !== undefined && !Number.isInteger(args.limit)) {
+        throw new ForensicsError("limit must be an integer from 1 to 10", 400, "INVALID_LIMIT");
+      }
+      const limit = isIntel ? null : parseTrendingLimit(args.limit);
+      const outputExample = isIntel
+        ? { mode: "token_intel", mint, compositeRiskScore: 30, verdict: "CAUTION" }
+        : { mode: "trenches_trending", limit, count: 0, items: [] };
+      auth = await authorizePaidRequest({
+        request, mcpPaymentPayload, pricing: INTEL_TOOLS[toolName].pricing,
+        resourceUrl: origin + "/mcp", method: "POST",
+        inputSchema: isIntel ? { pathParams: { mint } } : { queryParams: { limit } },
+        outputExample, env, fetchImpl,
+        bazaarExtension: buildMcpToolBazaar(toolName, isIntel ? { mint: BONK_MINT } : { limit: LIMIT_INPUT.default }, outputExample),
+      });
+      if (!auth.authorized) {
+        return {
+          status: 200,
+          headers: auth.paymentRequiredHeader ? { "PAYMENT-REQUIRED": auth.paymentRequiredHeader } : {},
+          body: rpcResult(id, toolErrorResult(auth.paymentRequired || auth.errorBody)),
+        };
+      }
+      const data = isIntel ? await tokenIntel(mint, { env, fetchImpl }) : await trendingTrenches(limit, { env, fetchImpl });
+      const extraMeta = auth.rail === "x402" ? { "x402/payment-response": auth.settlementResponse } : null;
+      return { status: 200, headers: auth.responseHeaders || {}, body: rpcResult(id, toolSuccessResult(data, extraMeta)) };
+    } catch (err) {
+      return {
+        status: 200, headers: auth?.responseHeaders || {},
+        body: rpcResult(id, toolErrorResult({ error: err.message, code: err.code || "INTEL_FAILED" })),
+      };
+    }
+  }
+
   if (toolName === "preview_solana_mint") {
     const mint = typeof args.mint === "string" && args.mint.trim()
       ? args.mint.trim()
@@ -378,7 +429,7 @@ export async function handleMcpRequest(request, env = {}, fetchImpl = fetch) {
         body: rpcResult(
           id,
           toolErrorResult({
-            error: `Free preview daily limit (${rl.limit}/day/IP) reached. Upgrade via audit_solana_mint ($0.02) or credit packs at ${origin}/v1/keys/redeem`,
+            error: `Free preview daily limit (${rl.limit}/day/IP) reached. Upgrade via audit_solana_mint ($0.01) or credit packs at ${origin}/v1/keys/redeem`,
             code: "RATE_LIMIT_EXCEEDED",
             limit: rl.limit,
             resetDateUtc: rl.resetDateUtc,
